@@ -483,15 +483,15 @@ def test_reverse_proxy_tools_registered():
 
     tools = {tool.name: tool for tool in SynologyMCPServer()._get_tool_definitions()}
 
-    assert tools["synology_reverse_proxy_delete"].input_schema["required"] == ["uuid", "confirm"]
-    assert tools["synology_reverse_proxy_update"].input_schema["required"] == ["uuid"]
-    assert set(tools["synology_reverse_proxy_create"].input_schema["required"]) == {
+    assert tools["reverse_proxy_delete"].input_schema["required"] == ["uuid", "confirm"]
+    assert tools["reverse_proxy_update"].input_schema["required"] == ["uuid"]
+    assert set(tools["reverse_proxy_create"].input_schema["required"]) == {
         "description",
         "source_hostname",
         "destination_hostname",
         "destination_port",
     }
-    for name in ("synology_reverse_proxy_list", "synology_reverse_proxy_get", "synology_access_control_profile_list"):
+    for name in ("reverse_proxy_list", "reverse_proxy_get", "access_control_profile_list"):
         assert name in tools
 
 
@@ -544,7 +544,7 @@ def test_create_reports_success_when_only_readback_fails(tmp_path, monkeypatch):
 
     assert result["success"] is True
     assert result["data"]["readback_failed"] is True
-    assert "synology_reverse_proxy_list" in result["data"]["message"]
+    assert "reverse_proxy_list" in result["data"]["message"]
 
 
 def test_update_reports_success_when_only_readback_fails(tmp_path, monkeypatch):

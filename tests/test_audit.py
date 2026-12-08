@@ -198,7 +198,7 @@ class TestFailClosed:
 
     def test_read_call_creates_a_missing_parent(self, tmp_path):
         log = AuditLog(tmp_path / "fresh" / "audit.jsonl")
-        log.record(tool="synology_status", arguments={}, outcome="ok", duration_ms=0, risk="read")
+        log.record(tool="session_status", arguments={}, outcome="ok", duration_ms=0, risk="read")
         assert read_lines(log.path)[0]["outcome"] == "ok"
 
     def test_independent_writers_rotate_without_losing_records(self, tmp_path):

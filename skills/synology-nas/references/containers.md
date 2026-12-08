@@ -4,14 +4,14 @@
 
 | Tool | Purpose | Required |
 |------|---------|----------|
-| `synology_container_list` | List containers | — |
-| `synology_container_get` | Inspect one container | `name` |
-| `synology_container_start` | Start a container | `name` |
-| `synology_container_stop` | Stop a container | `name` |
-| `synology_container_restart` | Restart a container | `name` |
-| `synology_container_delete` | Delete a container | `name` |
-| `synology_container_logs` | Read container logs | `name` |
-| `synology_container_resource` | Current resource usage | `name` |
+| `container_list` | List containers | — |
+| `container_get` | Inspect one container | `name` |
+| `container_start` | Start a container | `name` |
+| `container_stop` | Stop a container | `name` |
+| `container_restart` | Restart a container | `name` |
+| `container_delete` | Delete a container | `name` |
+| `container_logs` | Read container logs | `name` |
+| `container_resource` | Current resource usage | `name` |
 | `synology_container_project_*` | List/get/create/update/start/stop/restart/build/clean/delete compose projects | varies |
 | `synology_container_image_*` | List/get/delete/pull local images | varies |
 | `synology_container_registry_*` | List/search/tags/download registry images | varies |
@@ -23,7 +23,7 @@ All accept `nas_name` / `base_url`.
 
 ### Inspect before mutating
 
-For start/stop/restart/delete, first call `synology_container_get(name=...)` or `synology_container_list`. Container names are DSM Container Manager names, not image names.
+For start/stop/restart/delete, first call `container_get(name=...)` or `container_list`. Container names are DSM Container Manager names, not image names.
 
 ### Projects are compose projects
 
@@ -41,11 +41,12 @@ content  # Docker Compose YAML
 
 - `synology_container_image_*` works on local images already on the NAS.
 - `synology_container_registry_*` searches/downloads images from the active registry.
-- `synology_container_registry_download` and `synology_container_image_pull` both pull an image by `repository` and optional `tag`.
+- `container_image_pull` pulls an image by `repository` and optional `tag`.
+- `container_registry_tags` lists a repository's tags (paginated with `offset`/`limit`); use it to pick the tag to pull.
 
 ### Logs and resource usage
 
-Use `synology_container_logs` for "why did it fail?" and `synology_container_resource` for "is it using CPU/memory?". Don't dump long logs raw; summarize errors and recent relevant lines.
+Use `container_logs` for "why did it fail?" and `container_resource` for "is it using CPU/memory?". Don't dump long logs raw; summarize errors and recent relevant lines.
 
 ## Gotchas
 
@@ -60,14 +61,14 @@ Use `synology_container_logs` for "why did it fail?" and `synology_container_res
 ### "Restart watchtower"
 
 ```
-synology_container_get(name="watchtower")
-synology_container_restart(name="watchtower")
+container_get(name="watchtower")
+container_restart(name="watchtower")
 ```
 
 ### "Show logs for plex"
 
 ```
-synology_container_logs(name="plex")
+container_logs(name="plex")
 ```
 
 Summarize recent errors; don't paste pages of logs.
@@ -75,13 +76,13 @@ Summarize recent errors; don't paste pages of logs.
 ### "Pull postgres 16"
 
 ```
-synology_container_registry_download(repository="postgres", tag="16")
+container_image_pull(repository="postgres", tag="16")
 ```
 
 ### "Create a compose project"
 
 ```
-synology_container_project_create(
+container_project_create(
   name="media",
   share_path="/docker/media",
   content="services:\n  app:\n    image: caddy:alpine\n"

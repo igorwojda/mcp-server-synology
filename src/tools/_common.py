@@ -41,6 +41,12 @@ class ToolSpec:
     `handler` is a method name on SynologyMCPServer (with optional
     `handler_kwargs` for the shared dispatchers) or a callable, which tests use
     to register a stub without building a bound method.
+
+    `annotations` is one of the three shared safety buckets. The per-tool
+    hints -- `title`, `idempotent` and `open_world` -- are merged into a copy
+    of it at registration, so the buckets stay a closed vocabulary.
+    `open_world` defaults to false: almost every tool talks only to the NAS;
+    the few that make the NAS reach the internet say so.
     """
 
     name: str
@@ -48,7 +54,20 @@ class ToolSpec:
     schema: dict[str, Any]
     handler: str | Callable
     annotations: types.ToolAnnotations
+    title: str = ""
+    idempotent: bool | None = None
+    open_world: bool = False
     handler_kwargs: dict[str, str] = field(default_factory=dict)
+
+    def tool_annotations(self) -> types.ToolAnnotations:
+        """The bucket plus this tool's own hints, as a fresh object."""
+        update: dict[str, Any] = {"open_world_hint": self.open_world}
+        if self.title:
+            update["title"] = self.title
+        # idempotentHint is meaningful only for writes (MCP spec).
+        if self.idempotent is not None and not self.annotations.read_only_hint:
+            update["idempotent_hint"] = self.idempotent
+        return self.annotations.model_copy(update=update)
 
 
 __all__ = [

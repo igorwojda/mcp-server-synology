@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.result_helpers import result_payload  # noqa: E402
+
 
 def _container():
     from container.synology_container import SynologyContainer
@@ -861,40 +863,39 @@ def test_container_tools_are_registered():
     names = {tool.name for tool in server._get_tool_definitions()}
 
     assert {
-        "synology_container_list",
-        "synology_container_get",
-        "synology_container_start",
-        "synology_container_stop",
-        "synology_container_restart",
-        "synology_container_delete",
-        "synology_container_logs",
-        "synology_container_resource",
-        "synology_container_project_list",
-        "synology_container_project_get",
-        "synology_container_project_create",
-        "synology_container_project_update",
-        "synology_container_project_start",
-        "synology_container_project_stop",
-        "synology_container_project_restart",
-        "synology_container_project_build",
-        "synology_container_project_clean",
-        "synology_container_project_delete",
-        "synology_container_image_list",
-        "synology_container_image_get",
-        "synology_container_image_delete",
-        "synology_container_image_prune",
-        "synology_container_image_prune_preview",
-        "synology_container_health_summary",
-        "synology_container_disk_usage",
-        "synology_container_image_pull",
-        "synology_container_registry_list",
-        "synology_container_registry_search",
-        "synology_container_registry_tags",
-        "synology_container_registry_download",
-        "synology_container_network_list",
-        "synology_container_network_get",
-        "synology_container_network_create",
-        "synology_container_network_delete",
+        "container_list",
+        "container_get",
+        "container_start",
+        "container_stop",
+        "container_restart",
+        "container_delete",
+        "container_logs",
+        "container_resource",
+        "container_project_list",
+        "container_project_get",
+        "container_project_create",
+        "container_project_update",
+        "container_project_start",
+        "container_project_stop",
+        "container_project_restart",
+        "container_project_build",
+        "container_project_clean",
+        "container_project_delete",
+        "container_image_list",
+        "container_image_get",
+        "container_image_delete",
+        "container_image_prune",
+        "container_image_prune_preview",
+        "container_health_summary",
+        "container_disk_usage",
+        "container_image_pull",
+        "container_registry_list",
+        "container_registry_search",
+        "container_registry_tags",
+        "container_network_list",
+        "container_network_get",
+        "container_network_create",
+        "container_network_delete",
     }.issubset(names)
 
     assert "synology_container_api_call" not in names
@@ -907,12 +908,12 @@ def test_project_tool_schemas_require_handler_inputs():
     server = SynologyMCPServer()
     tools = {tool.name: tool for tool in server._get_tool_definitions()}
 
-    assert tools["synology_container_project_create"].input_schema["required"] == [
+    assert tools["container_project_create"].input_schema["required"] == [
         "name",
         "share_path",
         "content",
     ]
-    assert tools["synology_container_project_update"].input_schema["required"] == [
+    assert tools["container_project_update"].input_schema["required"] == [
         "name",
         "content",
     ]
@@ -956,12 +957,12 @@ async def test_project_stream_operation_keeps_event_loop_responsive():
             release.set()
         result = await task
 
-    assert json.loads(result[0].text)["success"] is True
+    assert result_payload(result)["success"] is True
 
 
 @pytest.mark.asyncio
 async def test_legacy_single_nas_auto_login_registers_default_name():
-    """Legacy single-NAS config should match synology_list_nas' default name."""
+    """Legacy single-NAS config should match nas_list' default name."""
     from mcp_server import SynologyMCPServer
 
     server = SynologyMCPServer()

@@ -4,7 +4,7 @@
 
 A Model Context Protocol (MCP) server for Synology NAS devices. Enables AI assistants to manage files and downloads through secure authentication and session management.
 
-**🌟 NEW: Unified server supports both Claude/Cursor (stdio) and Xiaozhi (WebSocket) simultaneously!**
+Speaks MCP over **stdio** (Claude Code, Claude Desktop, Cursor, Codex…), **Streamable HTTP** (remote connectors) and **WebSocket** (Xiaozhi). Every tool carries a human-readable title, safety annotations and a JSON schema, and the server sends usage instructions at initialize, so agents can pick the right tool without trial calls.
 
 ## 📦 Install from PyPI
 
@@ -116,7 +116,21 @@ python main.py
 
 ## 🔌 Client Setup
 
-The examples below use Docker with a local clone of this repository. If you installed from PyPI, use the `uvx` configuration from [Install from PyPI](#-install-from-pypi) instead — it works for Claude Desktop, Cursor, Continue and Codeium alike, with no local paths to adjust.
+The examples below use Docker with a local clone of this repository. If you installed from PyPI, use the `uvx` configuration from [Install from PyPI](#-install-from-pypi) instead — it works for Claude Desktop, Cursor, Continue and Windsurf alike, with no local paths to adjust.
+
+### ⌨️ Claude Code and Codex CLI
+
+One command registers the server (PyPI install via `uvx`; configuration comes from `~/.config/synology-mcp/settings.json`):
+
+```bash
+# Claude Code (add --scope user to use it in every project)
+claude mcp add synology -- uvx mcp-server-synology
+
+# OpenAI Codex CLI
+codex mcp add synology -- uvx mcp-server-synology
+```
+
+For the Docker setup, replace `uvx mcp-server-synology` with `docker compose -f /path/to/your/mcp-server-synology/docker-compose.yml run --rm synology-mcp`.
 
 ### 🤖 Claude Desktop
 
@@ -178,9 +192,9 @@ Add to your Continue configuration (`.continue/config.json`):
 }
 ```
 
-### 💻 Codeium
+### 💻 Windsurf (formerly Codeium)
 
-For Codeium's MCP support:
+Add to `~/.codeium/windsurf/mcp_config.json`:
 
 ```json
 {
@@ -368,7 +382,7 @@ Every tool call appends a JSON result record to `logs/audit.jsonl` — the tool,
 
 ```json
 {"ts":"2026-10-23T01:25:36.412+00:00","event":"tool_call","run":"9f3c1a2b8d4e","pid":7,
- "tool":"delete","risk":"destructive","target":"/media/library/Movies/Old/Movie.mkv",
+ "tool":"file_delete","risk":"destructive","target":"/media/library/Movies/Old/Movie.mkv",
  "args":{"path":"/media/library/Movies/Old/Movie.mkv"},"outcome":"ok","duration_ms":41}
 ```
 
@@ -378,16 +392,18 @@ Every tool call appends a JSON result record to `logs/audit.jsonl` — the tool,
 - **Secrets are masked by key name** (`password`, `passwd`, `token`, `api_key`, `session`, `sid`, `chap_password`, …); long values such as file bodies are truncated to 512 characters.
 - **Rotation** is size-based: `audit.jsonl` → `.1` … `.5` by default.
 
-Tools also carry **MCP annotations** (`readOnlyHint`, `destructiveHint`), declared on each tool's `ToolSpec` in `src/tools/` next to its description, JSON schema and handler. A spec cannot be constructed without a classification, so no tool can ship unannotated. They let a client with approval UI prompt on the calls that matter, but they are **hints**: a client may ignore them. The server separately derives its own tier from the same declared annotations with `tool_policy.risk_for` — including the `overwrite`/`password` escalations — and enforces the confirmation gate and audit preflight with that tier.
+Tools also carry **MCP annotations** (`readOnlyHint`, `destructiveHint`, plus `idempotentHint` on writes that can be safely repeated and `openWorldHint: true` only on the few tools that make the NAS reach the internet — registry pulls and searches, download tasks, DSM update downloads) and a human-readable **`title`**, declared on each tool's `ToolSpec` in `src/tools/` next to its description, JSON schema and handler. A spec cannot be constructed without a classification, so no tool can ship unannotated. They let a client with approval UI prompt on the calls that matter, but they are **hints**: a client may ignore them. The server separately derives its own tier from the same declared annotations with `tool_policy.risk_for` — including the `overwrite`/`password` escalations — and enforces the confirmation gate and audit preflight with that tier.
+
+At `initialize` the server also returns **instructions** for the model (`SERVER_INSTRUCTIONS` in `src/mcp_server.py`): how to target a NAS, where to start, how confirmation and the untrusted-data fence work, and which calls are expensive. The reported server version is the installed package version (override with `MCP_SERVER_VERSION`).
 
 ### Destructive calls need confirmation
 
-A destructive call, including `create_file`, `copy_file`, or `move_file` with `overwrite: true`, first returns an MCP `2026-07-28` `InputRequiredResult` with a confirmation form and HMAC-signed `requestState`. The client collects consent and retries the exact call. State has a fresh nonce, expires, is consumed atomically once, and is invalidated by a server restart.
+A destructive call, including `file_create`, `file_copy`, or `file_move` with `overwrite: true`, first returns an MCP `2026-07-28` `InputRequiredResult` with a confirmation form and HMAC-signed `requestState`. The client collects consent and retries the exact call. State has a fresh nonce, expires, is consumed atomically once, and is invalidated by a server restart.
 
 Clients without this protocol and form capability receive `confirmation_required`; there is no model-callable token issuer or legacy approval fallback. `MCP_CONFIRM=off` explicitly disables the gate. Audit records carry `confirmation: round-trip | none`. The client's UI is responsible for human consent: a server cannot distinguish an actual human response from a client that automatically accepts forms.
 
 ```json
-{"event":"tool_call","tool":"delete","risk":"destructive",
+{"event":"tool_call","tool":"file_delete","risk":"destructive",
  "target":"/media/library/a.mkv","outcome":"ok","confirmation":"round-trip"}
 ```
 
@@ -410,11 +426,11 @@ MCP_FILESTATION_WRITE_PATHS=/volume1/media,/volume1/backups
 }
 ```
 
-It applies to `create_directory`, `create_file`, `copy_file`, `move_file`, `rename_file` and `delete`; with file copies only the destination is checked, while a move checks both ends because removing the source is a write too. A structurally valid path outside the list fails with `path_outside_roots` before any NAS call. Roots are canonicalized at startup and a malformed entry aborts startup rather than silently widening access; leaving the setting empty keeps today's behaviour. Independently of the list, a write whose target is a share, volume or filesystem root is always refused.
+It applies to `folder_create`, `file_create`, `file_copy`, `file_move`, `file_rename` and `file_delete`; with file copies only the destination is checked, while a move checks both ends because removing the source is a write too. A structurally valid path outside the list fails with `path_outside_roots` before any NAS call. Roots are canonicalized at startup and a malformed entry aborts startup rather than silently widening access; leaving the setting empty keeps today's behaviour. Independently of the list, a write whose target is a share, volume or filesystem root is always refused.
 
 ### Least privilege: tool profiles
 
-`MCP_TOOL_PROFILE` decides which tools exist at all: `full` (default), `no_destructive` (read-only + additive only) or `read_only`. Dispatch applies the profile a second time: a listed additive tool that a call's arguments make destructive is refused before confirmation. No shipped tool has that shape today — every tool `risk_for` can escalate is withheld at registration — so this guards future tools rather than changing any current one. Filtering happens at registration, so a withheld tool is not listed and cannot be called — stronger than a client-side deny list, and useful when an agent should monitor a NAS without changing it. The startup log names the profile and the number of withheld tools, split by which filter withheld them (`MCP_TOOL_PROFILE` or `MCP_DISABLED_TOOL_DOMAINS`), so `full` with a domain disabled does not read as a contradiction. Session tools (`synology_login`/`synology_logout`) stay available in every profile: they change no NAS data and are the only way to read anything when auto-login is off.
+`MCP_TOOL_PROFILE` decides which tools exist at all: `full` (default), `no_destructive` (read-only + additive only) or `read_only`. Dispatch applies the profile a second time: a listed additive tool that a call's arguments make destructive is refused before confirmation. No shipped tool has that shape today — every tool `risk_for` can escalate is withheld at registration — so this guards future tools rather than changing any current one. Filtering happens at registration, so a withheld tool is not listed and cannot be called — stronger than a client-side deny list, and useful when an agent should monitor a NAS without changing it. The startup log names the profile and the number of withheld tools, split by which filter withheld them (`MCP_TOOL_PROFILE` or `MCP_DISABLED_TOOL_DOMAINS`), so `full` with a domain disabled does not read as a contradiction. Session tools (`session_login`/`session_logout`) stay available in every profile: they change no NAS data and are the only way to read anything when auto-login is off.
 
 **`MCP_DISABLED_TOOL_DOMAINS`** drops whole domains of tools from the catalog, for a deployment that manages part of the NAS another way and does not want the client able to reach it at all. Values are `tools/<domain>.py` module names, comma-separated:
 
@@ -424,13 +440,13 @@ MCP_DISABLED_TOOL_DOMAINS=container,nfs
 
 | Domain | Tools | Covers |
 |---|---|---|
-| `session` | 4 | `synology_status`, `synology_list_nas`, `synology_login`, `synology_logout` |
+| `session` | 4 | `session_status`, `nas_list`, `session_login`, `session_logout` |
 | `file_station` | 11 | File Station: files, folders, uploads, links |
 | `download_station` | 8 | Download Station tasks |
-| `health` | 13 | system health, storage, DSM/package status, **`synology_lun_list`/`synology_lun_get`** |
+| `health` | 13 | system health, storage, DSM/package status, **`iscsi_lun_list`/`iscsi_lun_get`** |
 | `update_security` | 9 | DSM update and hardening settings |
 | `iscsi` | 8 | LUN create/delete, and targets |
-| `container` | 34 | Container Manager: containers, projects, images, registries |
+| `container` | 33 | Container Manager: containers, projects, images, registries |
 | `nfs` | 4 | NFS exports |
 | `shares` | 1 | shared folders |
 | `reverse_proxy` | 6 | Login Portal reverse proxy |
@@ -438,31 +454,31 @@ MCP_DISABLED_TOOL_DOMAINS=container,nfs
 
 Withheld means absent from `tools/list` and uncallable, same as a profile. The two filters compose: a tool must pass both. An unknown domain name aborts startup rather than silently filtering nothing, so a typo cannot leave the domain exposed.
 
-Two cautions. Disabling `session` also removes `synology_login`/`synology_logout`. Those are registered whenever auto-login is off **or** no credentials are stored, so the breakage is broader than it looks: a default `AUTO_LOGIN` deployment with no stored credentials is fully bricked too. Leave `session` out unless you know you want that. And disabling a domain is not a safety measure against a destructive tool in it — that is what the profiles and the confirmation gate are for.
+Two cautions. Disabling `session` also removes `session_login`/`session_logout`. Those are registered whenever auto-login is off **or** no credentials are stored, so the breakage is broader than it looks: a default `AUTO_LOGIN` deployment with no stored credentials is fully bricked too. Leave `session` out unless you know you want that. And disabling a domain is not a safety measure against a destructive tool in it — that is what the profiles and the confirmation gate are for.
 
 The case this exists for is a NAS where part of the stack is managed elsewhere and the Container Manager tools are an expensive, disruptive reach into it — see the note below.
 
-Container details are sanitized regardless of profile: `synology_container_get` keeps environment variable **names** (`env_keys`) and drops their values, because DSM returns database passwords and tokens in `Config.Env` and `profile.env_variables`.
+Container details are sanitized regardless of profile: `container_get` keeps environment variable **names** (`env_keys`) and drops their values, because DSM returns database passwords and tokens in `Config.Env` and `profile.env_variables`.
 
 #### Container Manager inventory is not a cheap read
 
-`synology_container_health_summary`, `synology_container_disk_usage` and the image-prune inventory each ask DSM for its **whole** container list (`SYNO.Docker.Container` `list`, unbounded). On a large installation that is expensive and DSM-side: against ~90 containers a report observed DSM regenerating Container Manager profiles — including for containers created outside Container Manager — for 77 seconds and continuing after the 60-second client timeout, alongside DNS timeouts on the NAS.
+`container_health_summary`, `container_disk_usage` and the image-prune inventory each ask DSM for its **whole** container list (`SYNO.Docker.Container` `list`, unbounded). On a large installation that is expensive and DSM-side: against ~90 containers a report observed DSM regenerating Container Manager profiles — including for containers created outside Container Manager — for 77 seconds and continuing after the 60-second client timeout, alongside DNS timeouts on the NAS.
 
 Three things follow.
 
 - These tools are classified read-only and are reachable even under `MCP_TOOL_PROFILE=read_only`. Their cost does not show in their risk tier.
-- The container client has a 60-second timeout and normally reissues a request once after a session-lifecycle error (106/107/119). The container and image inventories — `synology_container_list`, `synology_container_image_list`, `synology_container_health_summary`, `synology_container_disk_usage`, the image-prune inventory, and `synology_container_image_delete` via its image lookup — opt out of that **reissue** only. A relogin is still attempted, so on a healthy connection the caller gets the failure back with a live session; if the relogin itself fails — an unreachable NAS, the case in the report above — the SID stays expired and the failure is returned as-is. The small lookup lists (`list_projects`, `list_networks`, `list_registries`) keep the retry.
+- The container client has a 60-second timeout and normally reissues a request once after a session-lifecycle error (106/107/119). The container and image inventories — `container_list`, `container_image_list`, `container_health_summary`, `container_disk_usage`, the image-prune inventory, and `container_image_delete` via its image lookup — opt out of that **reissue** only. A relogin is still attempted, so on a healthy connection the caller gets the failure back with a live session; if the relogin itself fails — an unreachable NAS, the case in the report above — the SID stays expired and the failure is returned as-is. The small lookup lists (`list_projects`, `list_networks`, `list_registries`) keep the retry.
 - If you manage containers another way (Portainer, compose on the host), disable the domain rather than relying on the model not to call it:
 
 ```bash
 MCP_DISABLED_TOOL_DOMAINS=container
 ```
 
-We have not established that a bounded or paginated request avoids the regeneration, so this is a warning about observed DSM behaviour rather than a fix for it. Prefer `synology_container_get` for one container over an inventory call.
+We have not established that a bounded or paginated request avoids the regeneration, so this is a warning about observed DSM behaviour rather than a fix for it. Prefer `container_get` for one container over an inventory call.
 
 ### Deletes go to a trash folder when the share can host one
 
-`delete` moves the target into `<share>/#trash/<date>/` first — a same-share move, so no extra space — and only unlinks when the share cannot host a trash folder. Nothing is assumed about the layout: `MCP_TRASH=auto` probes, falls back to a normal delete if the folder cannot be created, and records the placement (`event: "delete_placement"`, `outcome: soft|hard`) in the audit trail. `always` refuses instead of falling back; `never` deletes directly. The result reports `soft_delete`, `trash_path`, `trash_root`, and `original_path`. Use the recorded paths to restore; the trash layout does not mirror the source tree.
+`file_delete` moves the target into `<share>/#trash/<date>/` first — a same-share move, so no extra space — and only unlinks when the share cannot host a trash folder. Nothing is assumed about the layout: `MCP_TRASH=auto` probes, falls back to a normal delete if the folder cannot be created, and records the placement (`event: "delete_placement"`, `outcome: soft|hard`) in the audit trail. `always` refuses instead of falling back; `never` deletes directly. The result reports `soft_delete`, `trash_path`, `trash_root`, and `original_path`. Use the recorded paths to restore; the trash layout does not mirror the source tree.
 
 If the MCP account cannot write the share root, point the trash inside the library with an absolute template: `MCP_TRASH_DIR=/media/library/.trash/{share}`.
 
@@ -482,92 +498,118 @@ This is **not** DSM's Recycle Bin and does not require it to be enabled. Share r
 
 The same settings can live in `settings.json` under `server.audit` (`enabled`, `path`, `max_bytes`, `keep`), `server.confirm` (`mode`, `ttl_seconds`) and `server.trash` (`mode`, `dir`).
 
+## 🔗 MCP Protocol
+
+The server speaks MCP **`2026-07-28`** on stdio and Streamable HTTP, through the official [`mcp` Python SDK](https://github.com/modelcontextprotocol/python-sdk) (2.3 or newer):
+
+| Version | How a client talks to it |
+|---------|--------------------------|
+| `2026-07-28` | No handshake. Every request carries its version in `params._meta` (and, over HTTP, in the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers); `server/discover` returns versions, capabilities and instructions |
+| `2025-11-25` and earlier | `initialize` handshake first, handled by the SDK's fallback |
+
+Clients that support both (such as the official SDKs in `auto` mode) pick `2026-07-28`. Destructive calls use its `InputRequiredResult` form for confirmation. The Xiaozhi bridge is separate and speaks Xiaozhi's `2024-11-05` dialect.
+
+### What a client gets
+
+- **Tools** named `<object>_<verb>` and grouped by area (`file_*`, `download_*`, `container_*`, `iscsi_*`, `user_*`…), each with a `title`, a description that names related tools, a JSON input schema, and annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
+- **Instructions** at discover/initialize: how to target a NAS, where to start, how confirmation works, and which calls are expensive.
+- **Results** as one JSON object, twice: as `structuredContent` for code, and as JSON text for the model, wrapped in `<untrusted-data>` tags because it carries NAS-written strings (file names, file contents, logs). Lists come back under `items`. `file_read` in text mode returns the file as written in the text channel and `{path, encoding, content}` in `structuredContent`.
+- **Failures** with `isError: true` and `{"success": false, "error": {"code": "...", "message": "..."}}` in both channels, e.g. `authentication_failed`, `path_outside_roots`, `confirmation_required`.
+
+No tool declares an `outputSchema`: DSM payloads differ by API and DSM version, so the only schema true for every tool is "an object", and repeating that on 100+ tools would cost every client tokens without telling the model anything.
+
 ## 🛠️ Available MCP Tools
 
 ### 🔐 Authentication
-- **`synology_status`** - Check authentication status and active sessions
-- **`synology_list_nas`** - List all configured NAS units from settings.json
-- **`synology_login`** - Authenticate with Synology NAS *(conditional)*
-- **`synology_logout`** - Logout from session *(conditional)*
+- **`session_status`** - Check authentication status and active sessions
+- **`nas_list`** - List all configured NAS units from settings.json
+- **`session_login`** - Authenticate with Synology NAS *(conditional)*
+- **`session_logout`** - Logout from session *(conditional)*
 
 ### 📁 File System Operations
-- **`list_shares`** - List all available NAS shares
-- **`list_directory`** - List directory contents with metadata
+- **`share_list`** - List all available NAS shares
+- **`file_list`** - List directory contents with metadata
   - `path` (required): Directory path starting with `/`
-- **`get_file_info`** - Get detailed file/directory information
+- **`file_info`** - Get detailed file/directory information
   - `path` (required): File path starting with `/`
-- **`get_file_content`** - Read strict UTF-8 text or lossless base64 content
+- **`file_read`** - Read strict UTF-8 text or lossless base64 content
   - `path` (required): File path starting with `/`
   - `encoding` (optional): `text` (default) or `base64`
   - `max_bytes` (optional): Maximum raw bytes to read (default 1 MiB, hard limit 8 MiB)
-- **`search_files`** - Recursively search for files and folders by name
+- **`file_search`** - Recursively search for files and folders by name
   - `path` (required): Search directory
   - `pattern` (required): Case-insensitive substring of the name (e.g., `invoice`, `.pdf`). Wildcards are not special — DSM matches `report` and `*report*` identically.
-- **`create_file`** - Create new files with content
+- **`file_create`** - Create new files with content
   - `path` (required): Full file path starting with `/`
   - `content` (optional): File content (default: empty string)
   - `overwrite` (optional): Overwrite existing files (default: false)
   - `encoding` (optional): `text` (default) or strict `base64`; decoded content is limited to 8 MiB
-- **`create_directory`** - Create new directories
+- **`folder_create`** - Create new directories
   - `folder_path` (required): Parent directory path starting with `/`
   - `name` (required): New directory name
   - `force_parent` (optional): Create parent directories if needed (default: false)
-- **`delete`** - Delete files or directories (auto-detects type)
+- **`file_delete`** - Delete files or directories (auto-detects type)
   - `path` (required): File/directory path starting with `/`
-- **`rename_file`** - Rename files or directories
+- **`file_rename`** - Rename files or directories
   - `path` (required): Current file path
   - `new_name` (required): New filename
-- **`move_file`** - Move files to new location
+- **`file_move`** - Move files to new location
   - `source_path` (required): Source file path
   - `destination_path` (required): Destination path
   - `overwrite` (optional): Overwrite existing files
-- **`copy_file`** - Copy a regular file inside the NAS without sending its bytes through the MCP client
+- **`file_copy`** - Copy a regular file inside the NAS without sending its bytes through the MCP client
   - `source_path` (required): Source file path
   - `destination_folder` (required): Existing destination directory; the filename is preserved
   - `overwrite` (optional): Overwrite an existing same-named file (default: false)
 
-`copy_file` verifies the destination path and byte count. It is not a consistent
+`file_copy` verifies the destination path and byte count. It is not a consistent
 backup method for a live SQLite database; use SQLite's online backup mechanism
 for databases that may be changing during the copy.
 
 ### 📥 Download Station Management
-- **`ds_get_info`** - Get Download Station information
-- **`ds_list_tasks`** - List all download tasks with status
+- **`download_info`** - Get Download Station information
+- **`download_task_list`** - List all download tasks with status
   - `offset` (optional): Pagination offset
   - `limit` (optional): Max tasks to return
-- **`ds_create_task`** - Create new download task
+- **`download_task_create`** - Create new download task
   - `uri` (required): Download URL or magnet link
   - `destination` (optional): Download folder path
-- **`ds_pause_tasks`** - Pause download tasks
+- **`download_task_pause`** - Pause download tasks
   - `task_ids` (required): Array of task IDs
-- **`ds_resume_tasks`** - Resume paused tasks
+- **`download_task_resume`** - Resume paused tasks
   - `task_ids` (required): Array of task IDs  
-- **`ds_delete_tasks`** - Delete download tasks
+- **`download_task_delete`** - Delete download tasks
   - `task_ids` (required): Array of task IDs
   - `force_complete` (optional): Force delete completed
-- **`ds_get_statistics`** - Get download/upload statistics
+- **`download_stats`** - Get download/upload statistics
+- **`download_file_list`** - List files in the Download Station destination folder
+  - `destination` (optional): Folder to list (default: Download Station's destination)
 
 ### 🏥 Health Monitoring
-- **`synology_system_info`** - Get system model, serial, DSM version, uptime, temperature
-- **`synology_utilization`** - Get real-time CPU, memory, swap, and disk I/O utilization
-- **`synology_disk_health`** - List all physical disks with SMART status, model, temp, size
-- **`synology_disk_smart`** - Get detailed SMART attributes for a specific disk
-- **`synology_volume_status`** - List all volumes with status, size, usage, filesystem type
-- **`synology_storage_pool`** - List RAID/storage pools with level, status, member disks
-- **`synology_lun_list`** - List all iSCSI LUNs with name, UUID, size, type, status and backing volume. To see which target a LUN is attached to, use `synology_target_list` - DSM does not report mappings on the LUN side.
-- **`synology_lun_get`** - Get details for a single iSCSI LUN
-  - `name` (required): LUN name or UUID from `synology_lun_list` output
-- **`synology_network`** - Get network interface status and transfer rates
+- **`system_info`** - Get system model, serial, DSM version, uptime, temperature
+- **`system_utilization`** - Get real-time CPU, memory, swap, and disk I/O utilization
+- **`disk_list`** - List all physical disks with SMART status, model, temp, size
+- **`disk_smart`** - Get detailed SMART attributes for a specific disk
+- **`volume_list`** - List all volumes with status, size, usage, filesystem type
+- **`storage_pool_list`** - List RAID/storage pools with level, status, member disks
+- **`iscsi_lun_list`** - List all iSCSI LUNs with name, UUID, size, type, status and backing volume. To see which target a LUN is attached to, use `iscsi_target_list` - DSM does not report mappings on the LUN side.
+- **`iscsi_lun_get`** - Get details for a single iSCSI LUN
+  - `name` (required): LUN name or UUID from `iscsi_lun_list` output
+- **`network_status`** - Get network interface status and transfer rates
+- **`ups_status`** - Get UPS status, battery level, power readings
+- **`package_list`** - List installed packages and their running status
+- **`system_log`** - Get recent system log entries
+- **`health_summary`** - Aggregate system info, utilization, disk health, and volume status
 
 ### 🔄 DSM Updates & Security Posture
-- **`synology_update_status`** - Read-only: installed DSM version, available update (version, security release, whether it reboots), download/install state, packages with pending updates, auto-update policy
-- **`synology_security_posture`** - Read-only: QuickConnect, auto-block and its allow list, Telnet/SSH, HTTPS redirect, firewall, 2FA enforcement, admin/guest account state, administrators, Security Advisor findings
-- **`synology_terminal_set`** - Turn Telnet/SSH on or off *(confirm=true)*
-- **`synology_autoblock_set`** - Configure auto-block; enabling with an empty allow list is refused *(confirm=true)*
-- **`synology_autoblock_allow_add` / `_remove`** - Manage the never-block allow list *(confirm=true)*
-- **`synology_https_redirect_set`** - Toggle DSM's HTTP→HTTPS redirect; restarts the web server *(confirm=true)*
-- **`synology_dsm_update_download`** - Download the available DSM update; installs nothing *(confirm=true)*
-- **`synology_dsm_update_install`** - Dry-run DSM's pre-install checks, or install with blockers/warnings/EULA each explicitly accepted; the NAS may reboot *(confirm=true to install)*
+- **`update_status`** - Read-only: installed DSM version, available update (version, security release, whether it reboots), download/install state, packages with pending updates, auto-update policy
+- **`security_posture`** - Read-only: QuickConnect, auto-block and its allow list, Telnet/SSH, HTTPS redirect, firewall, 2FA enforcement, admin/guest account state, administrators, Security Advisor findings
+- **`terminal_set`** - Turn Telnet/SSH on or off *(confirm=true)*
+- **`autoblock_set`** - Configure auto-block; enabling with an empty allow list is refused *(confirm=true)*
+- **`autoblock_allow_add`** / **`autoblock_allow_remove`** - Manage the never-block allow list *(confirm=true)*
+- **`https_redirect_set`** - Toggle DSM's HTTP→HTTPS redirect; restarts the web server *(confirm=true)*
+- **`dsm_update_download`** - Download the available DSM update; installs nothing *(confirm=true)*
+- **`dsm_update_install`** - Dry-run DSM's pre-install checks, or install with blockers/warnings/EULA each explicitly accepted; the NAS may reboot *(confirm=true to install)*
 
 ### SAN Manager (iSCSI provisioning)
 
@@ -575,67 +617,63 @@ Wraps `SYNO.Core.ISCSI.LUN` and `SYNO.Core.ISCSI.Target`. Verified against DSM
 7.3.2-86009 Update 4 on an RS1221+; other DSM builds may differ, and DSM's own
 refusal is reported as given rather than second-guessed.
 
-- **`synology_lun_create`** - Create a LUN on a volume; returns its `uuid` and `lun_id`
+- **`iscsi_lun_create`** - Create a LUN on a volume; returns its `uuid` and `lun_id`
   - `name`, `location` (e.g. `/volume2`), `size` (**in bytes**) required
   - `type` (optional): `thin` (default, DSM `BLUN`), `advanced`, `file`, or a raw
     DSM type name. Note `thin` and `THIN` are **different**: lowercase is the
     friendly alias for `BLUN`, uppercase is DSM's distinct legacy type. Thick
     types were refused on the btrfs volume this was tested against.
   - `description` (optional)
-- **`synology_lun_delete`** - **DESTRUCTIVE.** Delete a LUN and everything on it
+- **`iscsi_lun_delete`** - **DESTRUCTIVE.** Delete a LUN and everything on it
   - `uuid` and `confirm: true` required
-- **`synology_target_list`** - List targets with IQN, auth type, and the LUNs mapped to each
-- **`synology_target_get`** - Get one target by `target_id`
-- **`synology_target_create`** - Create a target; returns its `target_id`
+- **`iscsi_target_list`** - List targets with IQN, auth type, and the LUNs mapped to each
+- **`iscsi_target_get`** - Get one target by `target_id`
+- **`iscsi_target_create`** - Create a target; returns its `target_id`
   - `name` required; `iqn` defaults to `iqn.2000-01.com.synology:<name>`
   - `chap_user` + `chap_password` enable CHAP. **Supply both or neither** -
     one alone, or an empty string, is refused rather than quietly producing a
     target with no authentication. **With neither, the target accepts any
     initiator that can reach it.**
   - `max_sessions` (optional, 0 = DSM default)
-- **`synology_target_map_lun`** - Map LUNs to a target (`target_id`, `lun_uuids`)
-- **`synology_target_unmap_lun`** - **DESTRUCTIVE.** Unmap LUNs, disconnecting any
+- **`iscsi_target_delete`** - **DESTRUCTIVE.** Delete a target; mapped LUNs survive but become unreachable over iSCSI (`target_id`, `confirm: true`)
+- **`iscsi_target_map_luns`** - Map LUNs to a target (`target_id`, `lun_uuids`)
+- **`iscsi_target_unmap_luns`** - **DESTRUCTIVE.** Unmap LUNs, disconnecting any
   initiator using them (`target_id`, `lun_uuids`, `confirm: true`)
 
 These tools reject any argument they do not declare, rather than ignoring it: a
 misspelled `chap_user` would otherwise create an unauthenticated target, and a
 misspelled `type` would silently take the default.
 
-- **`synology_ups`** - Get UPS status, battery level, power readings
-- **`synology_services`** - List installed packages and their running status
-- **`synology_system_log`** - Get recent system log entries
-- **`synology_health_summary`** - Aggregate system info, utilization, disk health, and volume status
-
 ### 🐳 Container Manager
-- **`synology_container_list`** - List Container Manager containers
+- **`container_list`** - List Container Manager containers
   - `offset` (optional): Pagination offset
   - `limit` (optional): Maximum containers to return
   - `container_type` (optional): Container filter (default: `all`)
-- **`synology_container_health_summary`** - Summarize container status, health, restart counts, and images
-- **`synology_container_disk_usage`** - Show the read-only disk-usage summary available through Container Manager APIs
-- **`synology_container_get`** - Get a Container Manager container
+- **`container_health_summary`** - Summarize container status, health, restart counts, and images
+- **`container_disk_usage`** - Show the read-only disk-usage summary available through Container Manager APIs
+- **`container_get`** - Get a Container Manager container
   - `name` (required): Container name
-- **`synology_container_start`** - Start a Container Manager container
+- **`container_start`** - Start a Container Manager container
   - `name` (required): Container name
-- **`synology_container_stop`** - Stop a Container Manager container
+- **`container_stop`** - Stop a Container Manager container
   - `name` (required): Container name
-- **`synology_container_restart`** - Restart a Container Manager container
+- **`container_restart`** - Restart a Container Manager container
   - `name` (required): Container name
-- **`synology_container_delete`** - Delete a Container Manager container
+- **`container_delete`** - Delete a Container Manager container
   - `name` (required): Container name
   - `force` (optional): Force deletion (default: false)
   - `preserve_profile` (optional): Preserve Synology container profile (default: true)
-- **`synology_container_logs`** - Get Container Manager container logs
+- **`container_logs`** - Get Container Manager container logs
   - `name` (required): Container name
   - `since` (optional): Log start time/filter
   - `offset` (optional): Pagination offset (default: 0)
   - `limit` (optional): Maximum log lines to return (default: 1000)
-- **`synology_container_resource`** - Get real-time resource usage for a Container Manager container
+- **`container_resource`** - Get real-time resource usage for a Container Manager container
   - `name` (required): Container name
-- **`synology_container_project_list`** - List Container Manager projects
-- **`synology_container_project_get`** - Get a Container Manager project (Compose, environment, and secret fields are omitted)
+- **`container_project_list`** - List Container Manager projects
+- **`container_project_get`** - Get a Container Manager project (Compose, environment, and secret fields are omitted)
   - `name` (required): Project name
-- **`synology_container_project_create`** - Create and save a Container Manager project definition
+- **`container_project_create`** - Create and save a Container Manager project definition
   - `name` (required): Project name
   - `share_path` (required): Project folder path on the NAS
   - `content` (required): Docker Compose YAML content
@@ -643,81 +681,92 @@ misspelled `type` would silently take the default.
   - `service_portal_name` (optional): Service portal name
   - `service_portal_port` (optional): Service portal port
   - `service_portal_protocol` (optional): Service portal protocol (default: `http`)
-  - Saves the Compose definition; call `synology_container_project_build` to materialize it.
-- **`synology_container_project_update`** - Update a Container Manager project
+  - Saves the Compose definition; call `container_project_build` to materialize it.
+- **`container_project_update`** - Update a Container Manager project
   - `name` (required): Project name
   - `content` (required): Docker Compose YAML content
   - `enable_service_portal` (optional): Enable Synology service portal
   - `service_portal_name` (optional): Service portal name
   - `service_portal_port` (optional): Service portal port
   - `service_portal_protocol` (optional): Service portal protocol
-- **`synology_container_project_start`** - Start a Container Manager project
+- **`container_project_start`** - Start a Container Manager project
   - `name` (required): Project name
-- **`synology_container_project_stop`** - Stop a Container Manager project
+- **`container_project_stop`** - Stop a Container Manager project
   - `name` (required): Project name
-- **`synology_container_project_restart`** - Restart a Container Manager project
+- **`container_project_restart`** - Restart a Container Manager project
   - `name` (required): Project name
-- **`synology_container_project_build`** - Materialize or rebuild a saved Container Manager project
+- **`container_project_build`** - Materialize or rebuild a saved Container Manager project
   - `name` (required): Project name
-- **`synology_container_project_clean`** - Clean a Container Manager project
+- **`container_project_clean`** - Clean a Container Manager project
   - `name` (required): Project name
-- **`synology_container_project_delete`** - Delete a Container Manager project
+- **`container_project_delete`** - Delete a Container Manager project
   - `name` (required): Project name
-- **`synology_container_image_list`** - List Container Manager images
+- **`container_image_list`** - List Container Manager images
   - `offset` (optional): Pagination offset
   - `limit` (optional): Maximum images to return
   - `show_dsm` (optional): Include DSM images (default: false)
-- **`synology_container_image_get`** - Get a Container Manager image
+- **`container_image_get`** - Get a Container Manager image
   - `name` (required): Image repository name
   - `tag` (optional): Image tag (default: `latest`)
-- **`synology_container_image_delete`** - Delete a Container Manager image
+- **`container_image_delete`** - Delete a Container Manager image
   - `name` (required): Image repository name
   - `tag` (optional): Image tag (default: `latest`)
-- **`synology_container_image_prune`** - Remove images unused by any container
-  - **`synology_container_image_prune_preview`** provides a read-only candidate list before cleanup
+- **`container_image_prune`** - Remove images unused by any container
+  - **`container_image_prune_preview`** provides a read-only candidate list before cleanup
   - Uses only Container Manager APIs to delete safely identifiable unused tagged images and reports dangling images it cannot remove through DSM
   - Does not remove containers, networks, or build cache
-- **`synology_container_image_pull`** - Pull a Container Manager image
+- **`container_image_pull`** - Pull a Container Manager image
   - `repository` (required): Image repository name
   - `tag` (optional): Image tag (default: `latest`)
-- **`synology_container_registry_list`** - List Container Manager registries
-- **`synology_container_registry_search`** - Search Container Manager registries
+- **`container_registry_list`** - List Container Manager registries
+- **`container_registry_search`** - Search Container Manager registries
   - `query` (required): Image search query
   - `offset` (optional): Pagination offset
   - `limit` (optional): Maximum results to return
-- **`synology_container_registry_tags`** - List tags for a registry image
+- **`container_registry_tags`** - List tags for a registry image
   - `repository` (required): Image repository name
   - `offset` (optional): Pagination offset
   - `limit` (optional): Maximum tags to return
-- **`synology_container_registry_download`** - Download a registry image
-  - `repository` (required): Image repository name
-  - `tag` (optional): Image tag (default: `latest`)
-- **`synology_container_network_list`** - List Container Manager networks
-- **`synology_container_network_get`** - Get a Container Manager network
+- **`container_network_list`** - List Container Manager networks
+- **`container_network_get`** - Get a Container Manager network
   - `name` (required): Network name
-- **`synology_container_network_create`** - Create a Container Manager network
+- **`container_network_create`** - Create a Container Manager network
   - `name` (required): Network name
   - `driver` (optional): Network driver (default: `bridge`)
   - `subnet` (optional): Subnet CIDR
   - `gateway` (optional): Gateway IP
   - `ip_range` (optional): Allocatable IP range CIDR
   - `enable_ipv6` (optional): Enable IPv6 (default: false)
-- **`synology_container_network_delete`** - Delete a Container Manager network
+- **`container_network_delete`** - Delete a Container Manager network
   - `name` (required): Network name
 
 ### 📦 NFS Management
-- **`synology_nfs_status`** - Get NFS service status and configuration
-- **`synology_nfs_enable`** - Enable or disable the NFS service
-- **`synology_nfs_list_shares`** - List all shared folders with their NFS permissions
-- **`synology_nfs_set_permission`** - Set NFS client access permissions on a shared folder
+- **`nfs_status`** - Get NFS service status and configuration
+- **`nfs_set`** - Enable or disable the NFS service
+- **`nfs_share_list`** - List all shared folders with their NFS permissions
+- **`nfs_share_permission_set`** - Set NFS client access permissions on a shared folder
+
+### 🗂️ Shared Folders
+- **`share_create`** - Create a shared folder on a volume
+  - `share_name`, `vol_path` (e.g. `/volume1`) required
+  - `description`, `enable_recycle_bin` (default: true), `recycle_bin_admin_only` (optional)
+
+### 👥 Users and Groups
+- **`user_list`** / **`user_get`** - List local users, or get one by name
+- **`user_create`** - Create a local user (`name`, `password`; optional `description`, `email`, `cannot_chg_passwd`, `passwd_never_expire`)
+- **`user_update`** - Rename, change password, description or email, or disable (`expired: "now"`) / enable (`expired: "normal"`) a user. A password change is treated as destructive.
+- **`user_delete`** - **DESTRUCTIVE.** Delete a local user
+- **`group_list`** / **`group_member_list`** - List groups, or the DSM user accounts in one (service accounts are omitted, so this is not an authoritative privileged-group audit)
+- **`group_member_add`** / **`group_member_remove`** - Change group membership. DSM applies it as an async task; check `verified` in the result, since `success` only means it was queued.
+- **`user_share_permission_get`** / **`user_share_permission_set`** - Read or set a user's per-share access: `[{"name": "media", "is_writable": true, "is_deny": false}]`
 
 ### 🔀 Login Portal Reverse Proxy
-- **`synology_reverse_proxy_list`** - List reverse proxy entries (Control Panel → Login Portal → Advanced → Reverse Proxy) with source, destination, HSTS, WebSocket, custom headers and access control profile
-- **`synology_reverse_proxy_get`** - Get one entry by UUID or description
-- **`synology_access_control_profile_list`** - List the access control profiles an entry can reference
-- **`synology_reverse_proxy_create`** - Create an entry; refused if the description is already in use
-- **`synology_reverse_proxy_update`** - Change some fields of an entry, keeping the rest
-- **`synology_reverse_proxy_delete`** - **DESTRUCTIVE.** Delete an entry *(requires `confirm=true`)*
+- **`reverse_proxy_list`** - List reverse proxy entries (Control Panel → Login Portal → Advanced → Reverse Proxy) with source, destination, HSTS, WebSocket, custom headers and access control profile
+- **`reverse_proxy_get`** - Get one entry by UUID or description
+- **`access_control_profile_list`** - List the access control profiles an entry can reference
+- **`reverse_proxy_create`** - Create an entry; refused if the description is already in use
+- **`reverse_proxy_update`** - Change some fields of an entry, keeping the rest
+- **`reverse_proxy_delete`** - **DESTRUCTIVE.** Delete an entry *(requires `confirm=true`)*
 - Every write makes DSM rebuild and reload its nginx configuration, which can take a minute on small NAS models. A write that times out is reported with `outcome_unknown: true` — list before retrying.
 
 ## 🧠 Claude Code / Claude.ai Skill
@@ -897,13 +946,13 @@ The docker-compose.yml automatically mounts your `~/.config/synology-mcp` direct
 **Auto-Login (AUTO_LOGIN):**
 - Default is `true` for convenience with settings.json
 - Credentials are stored securely in `~/.config/synology-mcp/settings.json` with 0600 permissions
-- If you prefer manual login, set `AUTO_LOGIN=false` and use the `synology_login` tool
+- If you prefer manual login, set `AUTO_LOGIN=false` and use the `session_login` tool
 
 **2FA / OTP Accounts (optional):**
 
 The MCP server supports DSM accounts with 2FA enabled. There are two ways to use it:
 
-1. **One-shot OTP via `synology_login` tool** (interactive):
+1. **One-shot OTP via `session_login` tool** (interactive):
    ```json
    { "base_url": "https://nas.lan:5001", "username": "alice", "password": "…", "otp_code": "123456" }
    ```
@@ -941,25 +990,25 @@ The MCP server supports DSM accounts with 2FA enabled. There are two ways to use
 ### 📁 File Operations
 
 File Station paths are share-relative — `/photo`, `/documents/notes.txt` — not
-filesystem paths like `/volume1/photo`. (Note: `delete` additionally refuses
+filesystem paths like `/volume1/photo`. (Note: `file_delete` additionally refuses
 paths under `/homes`, DSM's home-folder share.)
 
 #### ✅ Creating Files and Directories
 ![File Creation](assets/add.png)
 
 ```json
-// List directory
+// file_list
 {
   "path": "/homes"
 }
 
-// Search for PDFs
+// file_search for PDFs
 {
   "path": "/documents",
   "pattern": ".pdf"
 }
 
-// Create new file
+// file_create
 {
   "path": "/documents/notes.txt",
   "content": "My important notes\nLine 2 of notes",
@@ -971,12 +1020,12 @@ paths under `/homes`, DSM's home-folder share.)
 ![File Deletion](assets/delete.png)
 
 ```json
-// Delete file or directory (auto-detects type)
+// file_delete: file or directory (auto-detects type)
 {
   "path": "/temp/old-file.txt"
 }
 
-// Move file
+// file_move
 {
   "source_path": "/temp/file.txt",
   "destination_path": "/archive/file.txt"
@@ -989,13 +1038,13 @@ paths under `/homes`, DSM's home-folder share.)
 ![Download Sample](assets/download_sample.png)
 
 ```json
-// Create download task
+// download_task_create
 {
   "uri": "https://example.com/file.zip",
   "destination": "/downloads"
 }
 
-// Pause tasks
+// download_task_pause
 {
   "task_ids": ["dbid_123", "dbid_456"]
 }
@@ -1023,17 +1072,21 @@ paths under `/homes`, DSM's home-folder share.)
 ### File Structure
 ```
 mcp-server-synology/
-├── main.py                    # 🎯 Unified entry point
+├── main.py                    # 🎯 Entry point: picks stdio, HTTP or Xiaozhi bridge
 ├── src/
-│   ├── mcp_server.py         # Standard MCP server
-│   ├── multiclient_bridge.py # Multi-client bridge
-│   ├── auth/                 # Authentication modules
-│   ├── filestation/          # File operations
-│   └── downloadstation/      # Download management
-├── docker-compose.yml        # Single service, environment-controlled
-├── Dockerfile
-├── pyproject.toml            # Dependencies (single source of truth)
-└── .env                      # Configuration
+│   ├── mcp_server.py          # MCP server: registration, dispatch, confirmation, instructions
+│   ├── multiclient_bridge.py  # Xiaozhi WebSocket + stdio bridge
+│   ├── tools/                 # One ToolSpec per tool: title, description, schema, annotations
+│   ├── tool_policy.py         # Risk tier derived from annotations
+│   ├── tool_safety.py         # Annotation buckets + untrusted-data fence
+│   ├── confirm.py, audit.py, trash.py, paths.py  # Safety: confirmation, audit trail, soft delete, write roots
+│   ├── config.py              # settings.json / env loading
+│   └── auth/, filestation/, downloadstation/, health/, update/, iscsi/,
+│       container/, nfs/, appportal/, usermanagement/  # DSM API clients
+├── skills/                    # Agent Skills: synology-nas, synology-recovery
+├── tests/
+├── docker-compose.yml, docker-compose.http.yml, Dockerfile
+└── pyproject.toml             # Dependencies (single source of truth)
 ```
 
 ### Mode Selection

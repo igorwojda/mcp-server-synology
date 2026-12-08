@@ -5,7 +5,7 @@ through this server:
 
   * With AUTO_LOGIN=false, nas_name_map was populated only by startup
     auto-login, so every nas_name call failed with "not found. Available: []".
-    The only way in was synology_login, which takes the password as a visible
+    The only way in was session_login, which takes the password as a visible
     tool argument — unusable from an agent whose transcript is logged.
   * list_shares dropped the timestamps DSM returns. A share's atime is the only
     externally visible proof that a scheduled job touched it, and Active Backup
@@ -151,7 +151,7 @@ class TestOnDemandLogin:
              patch("mcp_server.config.get_synology_config", return_value=cfg), \
              patch("mcp_server.SynologyAuth", return_value=auth):
             base = server._get_base_url({"nas_name": "admin"})
-            # Simulate synology_logout: session gone, mapping left behind.
+            # Simulate session_logout: session gone, mapping left behind.
             del server.sessions[base]
             assert "admin" in server.nas_name_map
             server._get_base_url({"nas_name": "admin"})
@@ -159,7 +159,7 @@ class TestOnDemandLogin:
         assert auth.login.call_count == 2
 
     def test_reuses_a_session_established_by_synology_login(self, server):
-        """synology_login fills self.sessions but not nas_name_map.
+        """session_login fills self.sessions but not nas_name_map.
 
         Logging in again would overwrite the tracked SID and strand the first
         session: still open on the NAS, unreachable by logout.

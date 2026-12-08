@@ -8,8 +8,9 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="list_shares",
-        description="List all available shares on the Synology NAS",
+        name="share_list",
+        title="List Shared Folders",
+        description="List the shared folders on the NAS. Their paths (e.g. /homes, /photo) are the roots every File Station path starts from; call this first when you do not know the layout.",
         schema={
             "type": "object",
             "properties": {
@@ -28,7 +29,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="list_directory",
+        name="file_list",
+        title="List Directory",
         description="List contents of a directory on the Synology NAS. Returns detailed information about files and folders including name, type, size, and timestamps.",
         schema={
             "type": "object",
@@ -52,8 +54,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="get_file_info",
-        description="Get detailed information about a specific file or directory",
+        name="file_info",
+        title="Get File Info",
+        description="Get metadata (type, size, timestamps) for one file or directory without reading its content.",
         schema={
             "type": "object",
             "properties": {
@@ -76,7 +79,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="search_files",
+        name="file_search",
+        title="Search Files by Name",
         description="Recursively search a directory for files and folders whose name contains the given text (case-insensitive substring match). Wildcards are not special - searching for 'report' and '*report*' return the same matches.",
         schema={
             "type": "object",
@@ -105,7 +109,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="get_file_content",
+        name="file_read",
+        title="Read File",
         description="Read a file as strict UTF-8 text or lossless structured base64",
         schema={
             "type": "object",
@@ -139,8 +144,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="rename_file",
-        description="Rename a file or directory on the Synology NAS",
+        name="file_rename",
+        title="Rename File or Folder",
+        description="Rename a file or directory in place. To change its folder, use file_move.",
         schema={
             "type": "object",
             "properties": {
@@ -167,8 +173,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="move_file",
-        description="Move a file or directory to a new location on the Synology NAS",
+        name="file_move",
+        title="Move File or Folder",
+        description="Move a file or directory to another folder on the NAS. For a name change in the same folder, use file_rename.",
         schema={
             "type": "object",
             "properties": {
@@ -203,7 +210,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="copy_file",
+        name="file_copy",
+        title="Copy File",
         description="Copy one regular file server-side into an existing NAS directory and verify target path and byte count; not a transactionally consistent backup of a live database",
         schema={
             "type": "object",
@@ -238,7 +246,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="create_file",
+        name="file_create",
+        title="Create File",
         description="Create a UTF-8 text or lossless base64-encoded file on the Synology NAS",
         schema={
             "type": "object",
@@ -277,8 +286,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="create_directory",
-        description="Create a new directory on the Synology NAS",
+        name="folder_create",
+        title="Create Folder",
+        description="Create a directory inside an existing parent folder. Set force_parent=true to create missing parents too.",
         schema={
             "type": "object",
             "properties": {
@@ -308,8 +318,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="delete",
-        description="Delete a file or directory on the Synology NAS (auto-detects type)",
+        name="file_delete",
+        title="Delete File or Folder",
+        description="Delete a file or directory (directories recursively). When the share can host a trash folder the item is moved to `<share>/#trash/<date>/` instead of being erased; the result reports `soft_delete` and `trash_path` for restoring it.",
         schema={
             "type": "object",
             "properties": {

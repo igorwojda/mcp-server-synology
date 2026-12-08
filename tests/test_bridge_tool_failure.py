@@ -26,7 +26,7 @@ async def test_tool_failure_payload_reaches_the_bridge_client():
             "jsonrpc": "2.0",
             "id": 7,
             "method": "tools/call",
-            "params": {"name": "synology_security_posture", "arguments": {}},
+            "params": {"name": "security_posture", "arguments": {}},
         }
     )
     reply = await bridge._handle_message(message, "XIAOZHI")

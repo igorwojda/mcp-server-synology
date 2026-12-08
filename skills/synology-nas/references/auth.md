@@ -4,20 +4,20 @@
 
 | Tool | What it does |
 |------|--------------|
-| `synology_status` | Show which sessions are active across all configured NAS units |
-| `synology_list_nas` | List configured NAS units (name, URL, connection status) |
-| `synology_login` | Manually log in to a NAS — only needed when auto-login is off or has failed |
-| `synology_logout` | End a session — almost never needed in normal use |
+| `session_status` | Show which sessions are active across all configured NAS units |
+| `nas_list` | List configured NAS units (name, URL, connection status) |
+| `session_login` | Manually log in to a NAS — only needed when auto-login is off or has failed |
+| `session_logout` | End a session — almost never needed in normal use |
 
 ## The auth state machine
 
 The MCP server logs in automatically at startup for every NAS configured in `~/.config/synology-mcp/settings.json` (or the legacy `.env`). Sessions persist for the server's lifetime. So:
 
 - **Default state**: every configured NAS is already authenticated. You can call file/download/health tools immediately.
-- **If a tool returns an auth error**: call `synology_status` to see what's wrong. The session may have timed out or the credentials may be invalid.
-- **If status confirms no active session**: then — and only then — call `synology_login` with the relevant `nas_name`.
+- **If a tool returns an auth error**: call `session_status` to see what's wrong. The session may have timed out or the credentials may be invalid.
+- **If status confirms no active session**: then — and only then — call `session_login` with the relevant `nas_name`.
 
-Don't preface a workflow with `synology_login`. It's noise 99% of the time and confuses users who expect the server to "just be connected."
+Don't preface a workflow with `session_login`. It's noise 99% of the time and confuses users who expect the server to "just be connected."
 
 ## Multi-NAS targeting
 
@@ -28,7 +28,7 @@ Every operational tool accepts:
 
 ### Picking a target
 
-1. Call `synology_list_nas` to see what's configured.
+1. Call `nas_list` to see what's configured.
 2. If the user named a NAS by note/identifier, match it to a `nas_name`.
 3. If only one NAS is configured, you can omit the target argument entirely.
 4. If multiple are configured and the user is ambiguous, **ask** which one. Don't guess based on alphabetical order or "the first one".
@@ -65,18 +65,18 @@ Port 5001 enables HTTPS; anything else uses HTTP. The `note` is for the user's r
 ## Gotchas
 
 - **2FA / OTP**: the server supports DSM accounts with 2FA enabled. Two ways to log in:
-  - Interactive (one-shot): call `synology_login` with an `otp_code` argument. DSM returns a `did` in the response — that value can be pasted into `settings.json` as `device_id` for the next process start.
+  - Interactive (one-shot): call `session_login` with an `otp_code` argument. DSM returns a `did` in the response — that value can be pasted into `settings.json` as `device_id` for the next process start.
   - Persistent: store `device_id` (long-lived trusted-device token) per-NAS in `settings.json`. Auto-login then skips OTP, and silent re-login after DSM error 119 also uses the device token. When `device_id` is set, `otp_code` is ignored.
   For `.env` legacy single-NAS, `SYNOLOGY_OTP_CODE` is honored as a one-shot code on first login; for ongoing reuse, migrate to `settings.json`.
-- **Session expiry**: long-idle sessions can be invalidated by DSM. If a tool returns a session error, re-running after a `synology_login` usually fixes it. Don't loop on retry — diagnose with `synology_status` first.
-- **Stale `secrets.json` references**: some tool descriptions still say "from secrets.json". The actual file is `settings.json`. This is a docs bug in the MCP, not a config you need to recreate.
+- **Session expiry**: long-idle sessions can be invalidated by DSM. If a tool returns a session error, re-running after a `session_login` usually fixes it. Don't loop on retry — diagnose with `session_status` first.
+- **`secrets.json` in older versions**: server versions up to 1.10.0 said "from secrets.json" in some tool descriptions. The actual file is `settings.json`; there is nothing to recreate.
 
 ## Workflow examples
 
 ### "Am I connected?"
 
 ```
-synology_status
+session_status
 ```
 
 Returns connection state for each configured NAS. If everything is green, you're done.
@@ -84,7 +84,7 @@ Returns connection state for each configured NAS. If everything is green, you're
 ### "List my NASes"
 
 ```
-synology_list_nas
+nas_list
 ```
 
 Returns names, URLs, notes, and connection status. Surface the `note` field to the user — it's the human label.
@@ -92,7 +92,7 @@ Returns names, URLs, notes, and connection status. Surface the `note` field to t
 ### "Log out of nas2"
 
 ```
-synology_logout(nas_name="nas2")
+session_logout(nas_name="nas2")
 ```
 
 Almost never needed in normal use, but available for cleanup or when rotating credentials.

@@ -32,8 +32,8 @@ class TestProfiles:
     def test_full_exposes_everything(self, monkeypatch):
         srv = server_for("full", monkeypatch)
         names = set(srv._tool_registry)
-        assert "delete" in names
-        assert "list_directory" in names
+        assert "file_delete" in names
+        assert "file_list" in names
         assert srv._withheld_tools == 0
 
     def test_read_only_hides_everything_that_writes(self, monkeypatch):
@@ -42,13 +42,13 @@ class TestProfiles:
         monkeypatch.setattr(config, "has_synology_credentials", lambda: False)
         srv = server_for("read_only", monkeypatch)
         names = set(srv._tool_registry)
-        session_tools = {"synology_login", "synology_logout"}
+        session_tools = {"session_login", "session_logout"}
         assert session_tools <= names
         for name in names - session_tools:
             assert _ANNOTATIONS[name].read_only_hint is True, name
-        assert "delete" not in names
-        assert "create_directory" not in names
-        assert "list_directory" in names
+        assert "file_delete" not in names
+        assert "folder_create" not in names
+        assert "file_list" in names
         assert srv._withheld_tools > 0
 
     def test_no_destructive_keeps_additive_hides_destructive(self, monkeypatch):
@@ -56,9 +56,9 @@ class TestProfiles:
         names = set(srv._tool_registry)
         for name in names:
             assert _ANNOTATIONS[name].destructive_hint is not True, name
-        assert "delete" not in names
-        assert "create_directory" in names
-        assert "list_directory" in names
+        assert "file_delete" not in names
+        assert "folder_create" in names
+        assert "file_list" in names
 
     def test_profiles_are_nested(self, monkeypatch):
         full = set(server_for("full", monkeypatch)._tool_registry)
@@ -71,14 +71,14 @@ class TestProfiles:
         # a read-only profile must not hide it.
         monkeypatch.setattr(config, "auto_login", False)
         srv = server_for("read_only", monkeypatch)
-        assert "synology_login" in srv._tool_registry
-        assert "synology_logout" in srv._tool_registry
-        assert "delete" not in srv._tool_registry
+        assert "session_login" in srv._tool_registry
+        assert "session_logout" in srv._tool_registry
+        assert "file_delete" not in srv._tool_registry
 
     def test_unknown_profile_falls_back_to_full(self, monkeypatch):
         srv = server_for("YOLO", monkeypatch)
         assert srv.tool_profile == "full"
-        assert "delete" in srv._tool_registry
+        assert "file_delete" in srv._tool_registry
 
     def test_annotations_are_required_at_construction(self):
         # The old name table failed at registration; now a spec cannot exist
@@ -166,13 +166,13 @@ class TestDisabledDomains:
         srv = SynologyMCPServer()
         names = set(srv._tool_registry)
 
-        assert "synology_container_health_summary" not in names
-        assert "synology_container_list" not in names
+        assert "container_health_summary" not in names
+        assert "container_list" not in names
         # The rest of the catalog is untouched, and the session tools survive:
         # without them a server with auto-login off could not log in at all.
-        assert "list_directory" in names
-        assert "synology_status" in names
-        assert "synology_login" in names
+        assert "file_list" in names
+        assert "session_status" in names
+        assert "session_login" in names
 
     def test_a_disabled_tool_is_absent_not_just_blocked(self, monkeypatch):
         monkeypatch.setattr(config, "disabled_tool_domains", ("container",))
@@ -191,7 +191,7 @@ class TestDisabledDomains:
         names = set(SynologyMCPServer()._tool_registry)
         assert not any(n.startswith("synology_container_") for n in names)
         assert not any(n.startswith("synology_nfs_") for n in names)
-        assert "list_directory" in names
+        assert "file_list" in names
 
     def test_empty_withholds_nothing_and_one_domain_withholds_exactly_its_tools(self, monkeypatch):
         from tools import DOMAINS

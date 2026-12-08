@@ -24,6 +24,7 @@ from audit import AuditLog  # noqa: E402
 from config import config  # noqa: E402
 from confirm import ConfirmationTokens  # noqa: E402
 from mcp_server import SynologyMCPServer, ToolFailureError
+from tests.result_helpers import result_payload  # noqa: E402
 from tools import DESTRUCTIVE, ToolSpec  # noqa: E402
 
 
@@ -37,7 +38,7 @@ def make_server(tmp_path, fs):
     srv.confirm = ConfirmationTokens(b"0" * 32, ttl_seconds=300)
     srv._register_tool(
         ToolSpec(
-            "delete",
+            "file_delete",
             "Delete a file or directory",
             {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
             srv._handle_delete,
@@ -58,13 +59,13 @@ def delete(srv, path):
 
     from tests.test_confirmation_flow import FakeContext
     args = {"path": path}
-    first = asyncio.run(srv._dispatch_tool("delete", args, FakeContext()))
+    first = asyncio.run(srv._dispatch_tool("file_delete", args, FakeContext()))
     retry = types.CallToolRequestParams(
-        name="delete", arguments=args, request_state=first.request_state,
+        name="file_delete", arguments=args, request_state=first.request_state,
         input_responses={"confirm": {"action": "accept", "content": {"approve": True}}},
     )
-    result = asyncio.run(srv._dispatch_tool("delete", args, FakeContext(), retry))
-    return json.loads(result[0].text.split(": ", 1)[1])
+    result = asyncio.run(srv._dispatch_tool("file_delete", args, FakeContext(), retry))
+    return result_payload(result)
 
 
 class TestSoftDelete:

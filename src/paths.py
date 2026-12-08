@@ -116,10 +116,10 @@ def admit_write(
     folder plus a name, or both ends of a move. Raises ValueError (including
     PathOutsideRootsError) before anything reaches the NAS.
     """
-    if tool == "create_file":
+    if tool == "file_create":
         return {"path": validate_write_path(arguments["path"], roots)}
 
-    if tool == "rename_file":
+    if tool == "file_rename":
         # Validate the destination, but rename the source: DSM takes the item
         # to rename plus the new name, not the derived path.
         source = validate_write_path(arguments["path"], roots)
@@ -127,7 +127,7 @@ def admit_write(
         validate_write_path(target, roots)
         return {"path": source}
 
-    if tool == "move_file":
+    if tool == "file_move":
         # A move removes the source, so both ends are writes.
         return {
             "source_path": validate_write_path(arguments["source_path"], roots),
@@ -136,12 +136,12 @@ def admit_write(
             ),
         }
 
-    if tool == "copy_file":
+    if tool == "file_copy":
         folder = canonical_path(arguments["destination_folder"])
         validate_write_path(copy_target(folder, arguments["source_path"]), roots)
         return {"destination_folder": folder}
 
-    if tool == "create_directory":
+    if tool == "folder_create":
         folder = canonical_path(arguments["folder_path"])
         validate_write_path(
             create_directory_target(folder, arguments["name"]), roots
@@ -183,7 +183,7 @@ def canonical_path(path: str) -> str:
 
 
 def create_directory_target(folder_path: str, name: str) -> str:
-    """The path `create_directory` will create, using the implementation's clean rule."""
+    """The path `folder_create` will create, using the implementation's clean rule."""
     clean_name = name.strip().replace("/", "").replace("\\", "")
     if clean_name in {"", ".", ".."}:
         raise ValueError("directory name must be a plain name")
@@ -191,7 +191,7 @@ def create_directory_target(folder_path: str, name: str) -> str:
 
 
 def copy_target(destination_folder: str, source_path: str) -> str:
-    """The file `copy_file` will write: source name preserved inside the folder."""
+    """The file `file_copy` will write: source name preserved inside the folder."""
     name = posixpath.basename(source_path.rstrip("/"))
     if name in {"", ".", ".."}:
         raise ValueError("source_path must name a file")
@@ -199,7 +199,7 @@ def copy_target(destination_folder: str, source_path: str) -> str:
 
 
 def rename_target(path: str, new_name: str) -> str:
-    """The sibling path `rename_file` will produce."""
+    """The sibling path `file_rename` will produce."""
     clean_name = new_name.strip().replace("/", "").replace("\\", "")
     if clean_name in {"", ".", ".."}:
         raise ValueError("new_name must be a plain name")

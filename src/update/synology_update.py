@@ -292,7 +292,7 @@ class SynologyUpdate:
             return _write_failed(
                 "SYNO.Core.Upgrade.Server.Download/start",
                 started,
-                "Check synology_update_status before retrying.",
+                "Check update_status before retrying.",
             )
         progress = self._call(
             "SYNO.Core.Upgrade.Server.Download",
@@ -307,15 +307,15 @@ class SynologyUpdate:
                 **_failed("SYNO.Core.Upgrade.Server.Download/progress", progress),
                 "started": True,
                 "version": status["update"]["version"],
-                "note": "The download is running; its progress could not be read. Poll synology_update_status.",
+                "note": "The download is running; its progress could not be read. Poll update_status.",
             }
         return {
             "success": True,
             "started": True,
             "version": status["update"]["version"],
             "download": _data(progress),
-            "next": "Poll synology_update_status until state.status is "
-            f"'{READY_TO_INSTALL}', then call synology_dsm_update_install.",
+            "next": "Poll update_status until state.status is "
+            f"'{READY_TO_INSTALL}', then call dsm_update_install.",
         }
 
     def dsm_update_precheck(self, lang: str = "enu") -> Dict[str, Any]:
@@ -338,7 +338,7 @@ class SynologyUpdate:
         elif st.get("status") != READY_TO_INSTALL:
             blockers.append(
                 f"No downloaded update is ready to install (status {st.get('status')!r}, "
-                f"target {st.get('target')!r}); run synology_dsm_update_download first."
+                f"target {st.get('target')!r}); run dsm_update_download first."
             )
         if st.get("target") == "promotion":
             blockers.append(
@@ -437,7 +437,7 @@ class SynologyUpdate:
                     "SYNO.Core.Upgrade/start",
                     started,
                     "The install may have started and the NAS may reboot; do not retry "
-                    "until synology_update_status answers and shows it did not.",
+                    "until update_status answers and shows it did not.",
                 ),
                 "precheck": pre,
             }
@@ -447,5 +447,5 @@ class SynologyUpdate:
             "patch_info": pre["patch_info"],
             "warnings_accepted": pre["warnings"],
             "note": "DSM is installing. If patch_info.reboot is 'now' the NAS reboots and "
-            "this server's session ends; poll synology_update_status once it is back.",
+            "this server's session ends; poll update_status once it is back.",
         }

@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests.result_helpers import result_payload  # noqa: E402
+
 
 @pytest.mark.real_nas
 @pytest.mark.destructive
@@ -330,7 +332,7 @@ async def test_nfs_set_permission_handler_uses_worker_thread():
         squash="root_squash",
         security="sys",
     )
-    assert result[0].text == '{\n  "success": true\n}'
+    assert result_payload(result) == {"success": True}
 
 
 def test_create_share_wire_format_matches_dsm_7_3_2():

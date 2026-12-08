@@ -8,7 +8,8 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_update_status",
+        name="update_status",
+        title="DSM and Package Update Status",
         description="Read-only. Installed DSM version, the available DSM update (version, security release, whether it reboots), its download/install state, and installed packages with updates pending plus the package auto-update policy",
         schema={
             "type": "object",
@@ -29,7 +30,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_security_posture",
+        name="security_posture",
+        title="Security Posture",
         description="Read-only. QuickConnect, auto-block and its allow list, Telnet/SSH, DSM's HTTP-to-HTTPS redirect, firewall, 2FA enforcement, admin/guest account state, administrators group members (DSM user accounts only; non-user members such as service accounts are omitted), and Security Advisor's last result and open findings",
         schema={
             "type": "object",
@@ -49,7 +51,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_terminal_set",
+        name="terminal_set",
+        title="Set Telnet/SSH",
+        idempotent=True,
         description="Turn Telnet and/or SSH on or off (Control Panel > Terminal & SNMP). Omitted settings and the SSH port are kept. Requires confirm=true. Returns before/after.",
         schema={
             "type": "object",
@@ -78,7 +82,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_autoblock_set",
+        name="autoblock_set",
+        title="Configure Auto-Block",
+        idempotent=True,
         description="Configure auto-block (Security > Protection). Omitted settings are kept. Only an actual enable transition is refused while the allow list is empty. Requires confirm=true. Returns before/after.",
         schema={
             "type": "object",
@@ -112,7 +118,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_autoblock_allow_add",
+        name="autoblock_allow_add",
+        title="Add Auto-Block Allow Entries",
         description="Add entries to the auto-block allow list, which are never blocked: an IP, a subnet as ip/mask or ip/prefix (192.168.0.0/22), or a range a~b. Requires confirm=true. Returns before/after.",
         schema={
             "type": "object",
@@ -139,8 +146,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_autoblock_allow_remove",
-        description="Remove entries from the auto-block allow list, named exactly as synology_security_posture lists them. Requires confirm=true. Returns before/after.",
+        name="autoblock_allow_remove",
+        title="Remove Auto-Block Allow Entries",
+        description="Remove entries from the auto-block allow list, named exactly as security_posture lists them. Requires confirm=true. Returns before/after.",
         schema={
             "type": "object",
             "properties": {
@@ -166,7 +174,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_https_redirect_set",
+        name="https_redirect_set",
+        title="Set HTTP-to-HTTPS Redirect",
+        idempotent=True,
         description="Turn DSM's automatic HTTP-to-HTTPS redirect on or off (Login Portal > DSM). DSM restarts its web server. Requires confirm=true. Returns before/after.",
         schema={
             "type": "object",
@@ -188,7 +198,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_dsm_update_download",
+        name="dsm_update_download",
+        title="Download DSM Update",
+        open_world=True,
         description="Download the available DSM update. Installs nothing. Requires confirm=true.",
         schema={
             "type": "object",
@@ -212,7 +224,8 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_dsm_update_install",
+        name="dsm_update_install",
+        title="Install DSM Update",
         description="Install a downloaded DSM update, after DSM's own pre-install checks. Without confirm=true it only runs the checks and returns blockers, warnings and any EULA. The NAS may reboot.",
         schema={
             "type": "object",

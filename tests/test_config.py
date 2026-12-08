@@ -74,7 +74,8 @@ class TestSynologyConfig:
                         config = config_module.SynologyConfig()
 
                         assert config.server_name == "synology-mcp-server"
-                        assert config.server_version == "1.0.0"
+                        assert config.server_version == config_module._package_version()
+                        assert config.server_version != "1.0.0"
                         assert config.default_session_timeout == 3600
                         assert config.auto_login is True
                         assert config.verify_ssl is False

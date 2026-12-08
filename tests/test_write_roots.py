@@ -130,23 +130,23 @@ class TestComposedTargets:
 class TestAdmitWrite:
     def test_returns_canonical_arguments_for_each_tool(self):
         roots = [ROOT]
-        assert admit_write("create_file", {"path": "/media/a.txt"}, roots) == {
+        assert admit_write("file_create", {"path": "/media/a.txt"}, roots) == {
             "path": "/media/a.txt"
         }
         assert admit_write(
-            "rename_file", {"path": "/media/a", "new_name": "b"}, roots
+            "file_rename", {"path": "/media/a", "new_name": "b"}, roots
         ) == {"path": "/media/a"}
         assert admit_write(
-            "move_file",
+            "file_move",
             {"source_path": "/media/a", "destination_path": "/media/dst"},
             roots,
         ) == {"source_path": "/media/a", "destination_path": "/media/dst"}
         assert admit_write(
-            "copy_file", {"source_path": "/media/a", "destination_folder": "/media"},
+            "file_copy", {"source_path": "/media/a", "destination_folder": "/media"},
             roots,
         ) == {"destination_folder": "/media"}
         assert admit_write(
-            "create_directory", {"folder_path": "/media", "name": "x"}, roots
+            "folder_create", {"folder_path": "/media", "name": "x"}, roots
         ) == {"folder_path": "/media", "name": "x"}
 
     def test_rename_refuses_a_source_outside_the_roots(self):
@@ -154,20 +154,20 @@ class TestAdmitWrite:
         # the sibling would let a rename reach an outside source.
         with pytest.raises(PathOutsideRootsError):
             admit_write(
-                "rename_file", {"path": "/media/a", "new_name": "b"},
+                "file_rename", {"path": "/media/a", "new_name": "b"},
                 ["/media/b"],
             )
 
     def test_rename_validates_the_destination_sibling(self):
         with pytest.raises(PathOutsideRootsError):
             admit_write(
-                "rename_file", {"path": "/media/a", "new_name": "b"},
+                "file_rename", {"path": "/media/a", "new_name": "b"},
                 ["/media/a"],
             )
 
     def test_unknown_tool_is_not_silently_admitted(self):
         with pytest.raises(KeyError):
-            admit_write("delete", {"path": "/media/a"}, [ROOT])
+            admit_write("file_delete", {"path": "/media/a"}, [ROOT])
 
 
 class TestHandlers:

@@ -18,7 +18,7 @@ def test_redact_masks_credentials_at_any_depth():
     frame = {
         "method": "tools/call",
         "params": {
-            "name": "synology_login",
+            "name": "session_login",
             "arguments": {
                 "base_url": "https://nas.example.test:5001",
                 "username": "alice",
@@ -36,7 +36,7 @@ def test_redact_masks_credentials_at_any_depth():
     assert "DID_abc" not in masked
     # Shape is preserved, so the log still shows what was called and that a
     # credential was present.
-    assert "synology_login" in masked
+    assert "session_login" in masked
     assert "alice" in masked
     assert masked.count("***") == 3
 
@@ -72,7 +72,7 @@ async def test_handle_message_debug_log_is_redacted(caplog):
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "synology_login",
+                "name": "session_login",
                 "arguments": {"username": "alice", "password": "hunter2"},
             },
         }
@@ -163,7 +163,7 @@ def test_redacted_keys_cover_every_credential_field_in_the_tool_schemas():
 
 
 def test_iscsi_chap_secret_is_masked():
-    """The field that was missed: synology_target_create's chap_password."""
+    """The field that was missed: iscsi_target_create's chap_password."""
     from multiclient_bridge import _redact
 
     assert _redact({"chap_password": "SECRET"})["chap_password"] == "***"
