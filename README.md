@@ -2,1110 +2,180 @@
 
 ![Synology MCP Server](assets/banner.png)
 
-A Model Context Protocol (MCP) server for Synology NAS devices. Enables AI assistants to manage files and downloads through secure authentication and session management.
+Let an AI agent run your Synology NAS. This [Model Context Protocol](https://modelcontextprotocol.io) server gives Claude, Cursor, Codex and other MCP clients more than 110 tools for files, downloads, health, DSM updates, containers, iSCSI, NFS, users and the reverse proxy, with confirmation before anything destructive.
 
-Speaks MCP over **stdio** (Claude Code, Claude Desktop, Cursor, Codex…), **Streamable HTTP** (remote connectors) and **WebSocket** (Xiaozhi). Every tool carries a human-readable title, safety annotations and a JSON schema, and the server sends usage instructions at initialize, so agents can pick the right tool without trial calls.
+- **Built for agents.** Every tool has a title, a description that names related tools, a JSON schema and safety annotations. The server tells the model where to start and which calls are expensive.
+- **Safe by default.** Destructive calls ask you first, deletes go to a trash folder, every call lands in an audit log, and you can confine writes to chosen folders or run read-only.
+- **Current MCP.** Speaks MCP `2026-07-28` over stdio and Streamable HTTP. Older clients still work through the `initialize` fallback.
 
-## 📦 Install from PyPI
+## 🚀 Quick start
 
-No need to clone the repository — install the package directly from PyPI:
+You need [uv](https://docs.astral.sh/uv/) and a DSM 7 account for the server (a dedicated, non-admin user is best).
+
+1. Create `~/.config/synology-mcp/settings.json`:
+
+   ```json
+   {
+     "synology": {
+       "home": {
+         "host": "192.168.1.100",
+         "port": 5000,
+         "username": "mcp",
+         "password": "your_password"
+       }
+     }
+   }
+   ```
+
+2. Lock it down (the server refuses to read it otherwise):
+
+   ```bash
+   chmod 600 ~/.config/synology-mcp/settings.json
+   ```
+
+3. Add the server to your client:
+
+   ```bash
+   claude mcp add synology -- uvx --from git+https://github.com/igorwojda/mcp-server-synology mcp-server-synology
+   ```
+
+4. Ask: *"How healthy is my NAS?"* The agent calls `health_summary`.
+
+> [!NOTE]
+> The `mcp-server-synology` package on PyPI is the [upstream project](https://github.com/atom2ueki/mcp-server-synology), not this fork. Install from Git as shown, or from a clone.
+
+## 🔌 Connect a client
+
+**Command-line clients:**
 
 ```bash
-# With pip
-pip install mcp-server-synology
+# Claude Code (add --scope user to use it in every project)
+claude mcp add synology -- uvx --from git+https://github.com/igorwojda/mcp-server-synology mcp-server-synology
 
-# Or with pipx (isolated environment)
-pipx install mcp-server-synology
-
-# Or with uv
-uv tool install mcp-server-synology
+# OpenAI Codex CLI
+codex mcp add synology -- uvx --from git+https://github.com/igorwojda/mcp-server-synology mcp-server-synology
 ```
 
-This installs two equivalent commands: `synology-mcp` and `mcp-server-synology`.
-
-For MCP clients, `uvx` is the simplest option — it downloads and caches the package automatically, no manual install or local clone required:
+**Clients with a JSON config:** add this entry:
 
 ```json
 {
   "mcpServers": {
     "synology": {
       "command": "uvx",
-      "args": ["mcp-server-synology"]
+      "args": ["--from", "git+https://github.com/igorwojda/mcp-server-synology", "mcp-server-synology"]
     }
   }
 }
 ```
 
-Configuration lives outside the package, so it works the same as a source checkout: create `~/.config/synology-mcp/settings.json` as described in [Configuration Options](#️-configuration-options).
+| Client | Config file |
+|---|---|
+| Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json` |
+| Cursor | Settings → MCP |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Continue (VS Code) | `.continue/config.json` |
 
-## 🚀 Quick Start with Docker
+**Remote clients** (Claude connectors, anything that takes a URL): run the server in HTTP mode behind HTTPS and add `https://<your-host>/mcp`. See [docs/remote-http.md](docs/remote-http.md).
 
-### 1️⃣ Setup Environment
+## 📦 Other ways to run it
+
+**From a clone:**
+
 ```bash
-# Clone repository
 git clone https://github.com/igorwojda/mcp-server-synology.git
 cd mcp-server-synology
-
-# Create environment file
-cp env.example .env
+uv venv && uv pip install -e .
+python main.py                 # stdio
+MCP_HTTP=true python main.py   # Streamable HTTP on :8765/mcp
 ```
-
-### 2️⃣ Configure .env File
-
-**Basic Configuration (Claude/Cursor only):**
-```bash
-# Required: Synology NAS connection
-SYNOLOGY_URL=http://192.168.1.100:5000
-SYNOLOGY_USERNAME=your_username
-SYNOLOGY_PASSWORD=your_password
-
-# Optional: Auto-login on startup
-AUTO_LOGIN=true
-VERIFY_SSL=false
-```
-
-**Extended Configuration (Both Claude/Cursor + Xiaozhi):**
-```bash
-# Required: Synology NAS connection
-SYNOLOGY_URL=http://192.168.1.100:5000
-SYNOLOGY_USERNAME=your_username
-SYNOLOGY_PASSWORD=your_password
-
-# Optional: Auto-login on startup
-AUTO_LOGIN=true
-VERIFY_SSL=false
-
-# Enable Xiaozhi support
-ENABLE_XIAOZHI=true
-XIAOZHI_TOKEN=your_xiaozhi_token_here
-XIAOZHI_MCP_ENDPOINT=wss://api.xiaozhi.me/mcp/
-```
-
-`.env` is read at **run time**, never baked into the image — `docker-compose.yml`
-injects its entries as container environment variables via `env_file`, so the
-file itself is not present inside the container. It is optional: if you
-configure NASes with `settings.json` instead (recommended), you can skip this
-file entirely.
-
-### 3️⃣ Run with Docker
-
-**One simple command supports both modes:**
-
-```bash
-# Claude/Cursor only mode (default if ENABLE_XIAOZHI not set)
-docker-compose up -d
-
-# Both Claude/Cursor + Xiaozhi mode (if ENABLE_XIAOZHI=true in .env)
-docker-compose up -d
-
-# Build and run
-docker-compose up -d --build
-```
-
-Instead of building locally, you can pull the published image and use it in `docker-compose.yml` exactly as described for the HTTP compose file in [Pre-built image](#pre-built-image) below — replace `build: .` with `image: ghcr.io/igorwojda/mcp-server-synology:latest` (or a pinned `X.Y.Z`).
-
-### 4️⃣ Alternative: Local Python
-
-```bash
-# Install the package and its dependencies (from PyPI, or from a clone with 'pip install .')
-pip install mcp-server-synology
-
-# Run with environment control
-python main.py
-```
-
-## 🔌 Client Setup
-
-The examples below use Docker with a local clone of this repository. If you installed from PyPI, use the `uvx` configuration from [Install from PyPI](#-install-from-pypi) instead — it works for Claude Desktop, Cursor, Continue and Windsurf alike, with no local paths to adjust.
-
-### ⌨️ Claude Code and Codex CLI
-
-One command registers the server (PyPI install via `uvx`; configuration comes from `~/.config/synology-mcp/settings.json`):
-
-```bash
-# Claude Code (add --scope user to use it in every project)
-claude mcp add synology -- uvx mcp-server-synology
-
-# OpenAI Codex CLI
-codex mcp add synology -- uvx mcp-server-synology
-```
-
-For the Docker setup, replace `uvx mcp-server-synology` with `docker compose -f /path/to/your/mcp-server-synology/docker-compose.yml run --rm synology-mcp`.
-
-### 🤖 Claude Desktop
-
-Add to your Claude Desktop configuration file:
-
-**macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-**Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
-
-```json
-{
-  "mcpServers": {
-    "synology": {
-      "command": "docker-compose",
-      "args": [
-        "-f", "/path/to/your/mcp-server-synology/docker-compose.yml",
-        "run", "--rm", "synology-mcp"
-      ],
-      "cwd": "/path/to/your/mcp-server-synology"
-    }
-  }
-}
-```
-
-### ↗️ Cursor
-
-Add to your Cursor MCP settings:
-
-```json
-{
-  "mcpServers": {
-    "synology": {
-      "command": "docker-compose",
-      "args": [
-        "-f", "/path/to/your/mcp-server-synology/docker-compose.yml",
-        "run", "--rm", "synology-mcp"
-      ],
-      "cwd": "/path/to/your/mcp-server-synology"
-    }
-  }
-}
-```
-
-### 🔄 Continue (VS Code Extension)
-
-Add to your Continue configuration (`.continue/config.json`):
-
-```json
-{
-  "mcpServers": {
-    "synology": {
-      "command": "docker-compose",
-      "args": [
-        "-f", "/path/to/your/mcp-server-synology/docker-compose.yml",
-        "run", "--rm", "synology-mcp"
-      ],
-      "cwd": "/path/to/your/mcp-server-synology"
-    }
-  }
-}
-```
-
-### 💻 Windsurf (formerly Codeium)
-
-Add to `~/.codeium/windsurf/mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "synology": {
-      "command": "docker-compose",
-      "args": [
-        "-f", "/path/to/your/mcp-server-synology/docker-compose.yml",
-        "run", "--rm", "synology-mcp"
-      ],
-      "cwd": "/path/to/your/mcp-server-synology"
-    }
-  }
-}
-```
-
-### 🐍 Alternative: Direct Python Execution
-
-If you prefer not to use Docker:
-
-```json
-{
-  "mcpServers": {
-    "synology": {
-      "command": "python",
-      "args": ["main.py"],
-      "cwd": "/path/to/your/mcp-server-synology",
-      "env": {
-        "SYNOLOGY_URL": "http://192.168.1.100:5000",
-        "SYNOLOGY_USERNAME": "your_username",
-        "SYNOLOGY_PASSWORD": "your_password",
-        "AUTO_LOGIN": "true",
-        "ENABLE_XIAOZHI": "false"
-      }
-    }
-  }
-}
-```
-## 🌐 Remote Streamable HTTP Deployment
-
-By default the server speaks **stdio**, which means the MCP client has to spawn the process locally (or via a bridge such as SSH/docker exec). For setups where the NAS is remote (different machine from where Claude/Cursor runs), set `MCP_HTTP=true` and the server serves **native Streamable HTTP** from uvicorn in the same process — no `mcp-proxy` sidecar and no separate `/sse` endpoint. This makes it consumable by any MCP client that supports URL-based connectors — exactly like `ha-mcp` or other "remote" MCP servers.
-
-### Architecture
-
-```
-[Claude Desktop / Cursor / ...]
-        │
-        │ HTTPS (URL connector)
-        ▼
-[Reverse proxy: DSM / Nginx / Traefik / Caddy]
-        │  (TLS termination + auth)
-        │ HTTP localhost:8765
-        ▼
-[Docker container]
-  └─ python main.py
-       └─ uvicorn → Streamable HTTP at /mcp
-```
-
-### Deploy
-
-1. All dependencies come from `pyproject.toml`: `mcp>=2.0.0` ships starlette,
-   uvicorn, and sse-starlette, so the same image serves both stdio and
-   Streamable HTTP — no extra build arg or separate requirements file.
-2. Use the provided `docker-compose.http.yml`:
-
-```bash
-# Edit credentials in docker-compose.http.yml first
-docker compose -f docker-compose.http.yml up -d --build
-docker logs -f synology-mcp-http
-```
-
-You should see the server log `Starting Streamable HTTP MCP server on http://0.0.0.0:8765/mcp` and the auto-login succeed. uvicorn's own `Uvicorn running on …` banner is *not* printed at the compose file's defaults — it is INFO on the `uvicorn.error` logger, which the server pins to `warning` unless `DEBUG=true`.
-
-#### Pre-built image
-
-Instead of building locally, you can pull the image published to GitHub Container Registry on every release (`linux/amd64` and `linux/arm64`, so it also runs on ARM-based NAS models):
-
-```bash
-docker pull ghcr.io/igorwojda/mcp-server-synology:latest   # or pin a release tag, e.g. :X.Y.Z
-```
-
-Tags: `X.Y.Z` and `X.Y` per stable release, `latest` for the newest stable release (pre-releases only get their own version tag, never `latest`), and `edge` for manual builds from a branch. `1.9.0` is the first release with an image; earlier tags (up to `1.8.0`) have none, so build locally (above) or use `edge` for a manual build. To use it with `docker-compose.http.yml`, replace `build: .` with `image: ghcr.io/igorwojda/mcp-server-synology:latest` (or a pinned `X.Y.Z`). Like the locally built image, it contains no credentials; pass them at run time as described above.
-
-GHCR creates the package as **private** on first publish; the maintainer makes it public once (Packages → mcp-server-synology → Package settings → Change visibility). Until then, `docker pull` fails anonymously — you can still pull after `docker login ghcr.io` with a GitHub token that has `read:packages`.
-
-### Reverse proxy
-
-Most MCP clients require HTTPS, so the HTTP endpoint must be fronted by a TLS-terminating reverse proxy. For DSM users, the built-in **Login Portal → Reverse Proxy** does the job:
-
-- **Source**: `HTTPS`, hostname `synology-mcp.example.com`, port `443`
-- **Destination**: `HTTP`, `localhost`, port `8765`
-- **Custom Headers**: none required — Streamable HTTP is plain POST/GET on a single endpoint, not a WebSocket upgrade. The *Create → WebSocket* preset is harmless if you already apply it elsewhere (it sets `Connection: upgrade` only for real upgrade requests), but it is not what keeps a stream open
-
-For Nginx, the equivalent is:
-
-```nginx
-location / {
-    proxy_pass http://localhost:8765;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    # Responses may stream as long-lived text/event-stream
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 24h;
-}
-```
-
-### Client configuration
-
-In Claude Desktop (or any MCP client that supports remote connectors), add a custom connector pointing at:
-
-```
-https://synology-mcp.example.com/mcp
-```
-
-The path is whatever `MCP_HTTP_PATH` is set to (default `/mcp`). No `command`, no `args`, no local Python — just a URL.
-
-### Security
-
-The server does **not** implement any application-level authentication — anything that can reach the HTTP endpoint can call every tool. It does enable the MCP SDK's DNS-rebinding protection, which rejects requests whose `Host`/`Origin` headers are not on an allowlist (`MCP_HTTP_ALLOWED_HOSTS` / `MCP_HTTP_ALLOWED_ORIGINS`, defaulting to loopback). Behind a reverse proxy set both, minding the differing formats — hosts are bare (`synology-mcp.example.com`), origins are scheme-qualified (`https://synology-mcp.example.com`), as in the commented examples in `docker-compose.http.yml`. That guards browsers against rebinding attacks; it is **not** authentication. Mitigations:
-
-- Keep it on a private network or behind a VPN
-- Leave the published port on loopback (`docker-compose.http.yml` binds `127.0.0.1:8765`) so only a same-host reverse proxy can reach it
-- Use the reverse proxy to enforce an IP allow-list
-- Add Basic Auth / mTLS / OAuth2 proxy at the reverse proxy layer
-- Use a dedicated low-privilege DSM user (already recommended in the security warning above)
-
-## 🌟 Xiaozhi Integration
-
-**New unified architecture supports both clients simultaneously!**
-
-### How It Works
-
-- **ENABLE_XIAOZHI=false** (default): Standard MCP server for Claude/Cursor via stdio
-- **ENABLE_XIAOZHI=true**: Multi-client bridge supporting both:
-  - 📡 **Xiaozhi**: WebSocket connection
-  - 💻 **Claude/Cursor**: stdio connection
-
-### Setup Steps
-
-1. **Add to your .env file:**
-```bash
-ENABLE_XIAOZHI=true
-XIAOZHI_TOKEN=your_xiaozhi_token_here
-```
-
-2. **Run normally:**
-```bash
-# Same command, different behavior based on environment
-python main.py
-# OR
-docker-compose up
-```
-
-### Key Features
-- ✅ **Zero Configuration Conflicts**: One server, multiple clients
-- ✅ **Parallel Operation**: Both clients can work simultaneously  
-- ✅ **All Tools Available**: Xiaozhi gets access to all Synology MCP tools
-- ✅ **Backward Compatible**: Existing setups work unchanged
-- ✅ **Auto-Reconnection**: Handles WebSocket connection drops
-- ✅ **Environment Controlled**: Simple boolean flag to enable/disable
-
-### Startup Messages
-
-**Claude/Cursor only mode:**
-```
-🚀 Synology MCP Server
-==============================
-📌 Claude/Cursor only mode (ENABLE_XIAOZHI=false)
-```
-
-**Both clients mode:**
-```
-🚀 Synology MCP Server with Xiaozhi Bridge
-==================================================
-🌟 Supports BOTH Xiaozhi and Claude/Cursor simultaneously!
-```
-
-## 🧾 Audit Trail and Tool Annotations
-
-Every tool call appends a JSON result record to `logs/audit.jsonl` — the tool, its risk class, the path it acted on, redacted arguments, the outcome and the duration. It is deliberately independent of DSM: reading Log Center needs an admin account, and the MCP account is not one (`SYNO.Core.SyslogClient.Log` returns error 105).
-
-```json
-{"ts":"2026-10-23T01:25:36.412+00:00","event":"tool_call","run":"9f3c1a2b8d4e","pid":7,
- "tool":"file_delete","risk":"destructive","target":"/media/library/Movies/Old/Movie.mkv",
- "args":{"path":"/media/library/Movies/Old/Movie.mkv"},"outcome":"ok","duration_ms":41}
-```
-
-- **Fail closed for destructive calls.** Before a tool classified `destructive` runs, the server persists and flushes a `tool_intent` record. If it cannot, the call is refused with `audit_unavailable` — an unrecorded destructive action is not allowed to happen. Set `MCP_AUDIT=false` only if you deliberately want no trail (and no such protection).
-- **`duration_ms` is a measurement or `null`.** Records that are not timed calls carry `null`: the `tool_intent` marker, `delete_placement`, the refusals decided during validation (`unknown_tool`, `rejected_unknown_argument`, `rejected_by_profile`, the `confirmation_*` refusals), and `confirmation_requested`, which asks the client for consent rather than refusing. The `_record_audit` paths among those used to record the monotonic clock's absolute reading — a `duration_ms` of ~1.1e9 on a machine with 12.8 days of uptime — while the two direct writes used `0`, which reads as "took no time". The `ok`/`error` record of a completed call still reports a measured duration.
-- **Best effort after the fact.** If the append fails after an action already ran, the loss is reported on stderr and the tool result is unchanged.
-- **Secrets are masked by key name** (`password`, `passwd`, `token`, `api_key`, `session`, `sid`, `chap_password`, …); long values such as file bodies are truncated to 512 characters.
-- **Rotation** is size-based: `audit.jsonl` → `.1` … `.5` by default.
-
-Tools also carry **MCP annotations** (`readOnlyHint`, `destructiveHint`, plus `idempotentHint` on writes that can be safely repeated and `openWorldHint: true` only on the few tools that make the NAS reach the internet — registry pulls and searches, download tasks, DSM update downloads) and a human-readable **`title`**, declared on each tool's `ToolSpec` in `src/tools/` next to its description, JSON schema and handler. A spec cannot be constructed without a classification, so no tool can ship unannotated. They let a client with approval UI prompt on the calls that matter, but they are **hints**: a client may ignore them. The server separately derives its own tier from the same declared annotations with `tool_policy.risk_for` — including the `overwrite`/`password` escalations — and enforces the confirmation gate and audit preflight with that tier.
-
-At `initialize` the server also returns **instructions** for the model (`SERVER_INSTRUCTIONS` in `src/mcp_server.py`): how to target a NAS, where to start, how confirmation and the untrusted-data fence work, and which calls are expensive. The reported server version is the installed package version (override with `MCP_SERVER_VERSION`).
-
-### Destructive calls need confirmation
-
-A destructive call, including `file_create`, `file_copy`, or `file_move` with `overwrite: true`, first returns an MCP `2026-07-28` `InputRequiredResult` with a confirmation form and HMAC-signed `requestState`. The client collects consent and retries the exact call. State has a fresh nonce, expires, is consumed atomically once, and is invalidated by a server restart.
-
-Clients without this protocol and form capability receive `confirmation_required`; there is no model-callable token issuer or legacy approval fallback. `MCP_CONFIRM=off` explicitly disables the gate. Audit records carry `confirmation: round-trip | none`. The client's UI is responsible for human consent: a server cannot distinguish an actual human response from a client that automatically accepts forms.
-
-```json
-{"event":"tool_call","tool":"file_delete","risk":"destructive",
- "target":"/media/library/a.mkv","outcome":"ok","confirmation":"round-trip"}
-```
-
-### Confining File Station writes
-
-`MCP_FILESTATION_WRITE_PATHS` confines writes to chosen subtrees, and a NAS entry overrides it per device:
-
-```bash
-MCP_FILESTATION_WRITE_PATHS=/volume1/media,/volume1/backups
-```
-
-```json
-{
-  "synology": {
-    "nas1": {
-      "host": "192.168.1.10",
-      "filestation_write_paths": ["/volume1/docker/app/config"]
-    }
-  }
-}
-```
-
-It applies to `folder_create`, `file_create`, `file_copy`, `file_move`, `file_rename` and `file_delete`; with file copies only the destination is checked, while a move checks both ends because removing the source is a write too. A structurally valid path outside the list fails with `path_outside_roots` before any NAS call. Roots are canonicalized at startup and a malformed entry aborts startup rather than silently widening access; leaving the setting empty keeps today's behaviour. Independently of the list, a write whose target is a share, volume or filesystem root is always refused.
-
-### Least privilege: tool profiles
-
-`MCP_TOOL_PROFILE` decides which tools exist at all: `full` (default), `no_destructive` (read-only + additive only) or `read_only`. Dispatch applies the profile a second time: a listed additive tool that a call's arguments make destructive is refused before confirmation. No shipped tool has that shape today — every tool `risk_for` can escalate is withheld at registration — so this guards future tools rather than changing any current one. Filtering happens at registration, so a withheld tool is not listed and cannot be called — stronger than a client-side deny list, and useful when an agent should monitor a NAS without changing it. The startup log names the profile and the number of withheld tools, split by which filter withheld them (`MCP_TOOL_PROFILE` or `MCP_DISABLED_TOOL_DOMAINS`), so `full` with a domain disabled does not read as a contradiction. Session tools (`session_login`/`session_logout`) stay available in every profile: they change no NAS data and are the only way to read anything when auto-login is off.
-
-**`MCP_DISABLED_TOOL_DOMAINS`** drops whole domains of tools from the catalog, for a deployment that manages part of the NAS another way and does not want the client able to reach it at all. Values are `tools/<domain>.py` module names, comma-separated:
-
-```bash
-MCP_DISABLED_TOOL_DOMAINS=container,nfs
-```
-
-| Domain | Tools | Covers |
-|---|---|---|
-| `session` | 4 | `session_status`, `nas_list`, `session_login`, `session_logout` |
-| `file_station` | 20 | File Station: files, folders, archives, thumbnails, sharing links |
-| `download_station` | 8 | Download Station tasks |
-| `health` | 13 | system health, storage, DSM/package status, **`iscsi_lun_list`/`iscsi_lun_get`** |
-| `update_security` | 9 | DSM update and hardening settings |
-| `iscsi` | 8 | LUN create/delete, and targets |
-| `container` | 33 | Container Manager: containers, projects, images, registries |
-| `nfs` | 4 | NFS exports |
-| `shares` | 1 | shared folders |
-| `reverse_proxy` | 6 | Login Portal reverse proxy |
-| `users` | 11 | users and groups |
-
-Withheld means absent from `tools/list` and uncallable, same as a profile. The two filters compose: a tool must pass both. An unknown domain name aborts startup rather than silently filtering nothing, so a typo cannot leave the domain exposed.
-
-Two cautions. Disabling `session` also removes `session_login`/`session_logout`. Those are registered whenever auto-login is off **or** no credentials are stored, so the breakage is broader than it looks: a default `AUTO_LOGIN` deployment with no stored credentials is fully bricked too. Leave `session` out unless you know you want that. And disabling a domain is not a safety measure against a destructive tool in it — that is what the profiles and the confirmation gate are for.
-
-The case this exists for is a NAS where part of the stack is managed elsewhere and the Container Manager tools are an expensive, disruptive reach into it — see the note below.
-
-Container details are sanitized regardless of profile: `container_get` keeps environment variable **names** (`env_keys`) and drops their values, because DSM returns database passwords and tokens in `Config.Env` and `profile.env_variables`.
-
-#### Container Manager inventory is not a cheap read
-
-`container_health_summary`, `container_disk_usage` and the image-prune inventory each ask DSM for its **whole** container list (`SYNO.Docker.Container` `list`, unbounded). On a large installation that is expensive and DSM-side: against ~90 containers a report observed DSM regenerating Container Manager profiles — including for containers created outside Container Manager — for 77 seconds and continuing after the 60-second client timeout, alongside DNS timeouts on the NAS.
-
-Three things follow.
-
-- These tools are classified read-only and are reachable even under `MCP_TOOL_PROFILE=read_only`. Their cost does not show in their risk tier.
-- The container client has a 60-second timeout and normally reissues a request once after a session-lifecycle error (106/107/119). The container and image inventories — `container_list`, `container_image_list`, `container_health_summary`, `container_disk_usage`, the image-prune inventory, and `container_image_delete` via its image lookup — opt out of that **reissue** only. A relogin is still attempted, so on a healthy connection the caller gets the failure back with a live session; if the relogin itself fails — an unreachable NAS, the case in the report above — the SID stays expired and the failure is returned as-is. The small lookup lists (`list_projects`, `list_networks`, `list_registries`) keep the retry.
-- If you manage containers another way (Portainer, compose on the host), disable the domain rather than relying on the model not to call it:
-
-```bash
-MCP_DISABLED_TOOL_DOMAINS=container
-```
-
-We have not established that a bounded or paginated request avoids the regeneration, so this is a warning about observed DSM behaviour rather than a fix for it. Prefer `container_get` for one container over an inventory call.
-
-### Deletes go to a trash folder when the share can host one
-
-`file_delete` moves the target into `<share>/#trash/<date>/` first — a same-share move, so no extra space — and only unlinks when the share cannot host a trash folder. Nothing is assumed about the layout: `MCP_TRASH=auto` probes, falls back to a normal delete if the folder cannot be created, and records the placement (`event: "delete_placement"`, `outcome: soft|hard`) in the audit trail. `always` refuses instead of falling back; `never` deletes directly. The result reports `soft_delete`, `trash_path`, `trash_root`, and `original_path`. Use the recorded paths to restore; the trash layout does not mirror the source tree.
-
-If the MCP account cannot write the share root, point the trash inside the library with an absolute template: `MCP_TRASH_DIR=/media/library/.trash/{share}`.
-
-This is **not** DSM's Recycle Bin and does not require it to be enabled. Share roots and ambiguous traversal paths are always refused. Once a move has been attempted, any failure stops deletion; it never triggers a hard-delete retry. Name collisions use a unique subdirectory, preserving previous trash entries. Trash must stay in the source share. There is no automatic purge or retention schedule; remove retained items only through an explicitly approved operation.
-
-| Env var | Default | Meaning |
-|---|---|---|
-| `MCP_AUDIT` | `true` | `false` disables the trail and the destructive pre-flight |
-| `MCP_AUDIT_LOG` | `logs/audit.jsonl` | Trail path (`./logs` is mounted in Docker) |
-| `MCP_AUDIT_MAX_BYTES` | `10485760` | Rotate at this size (`0` disables rotation) |
-| `MCP_AUDIT_KEEP` | `5` | Rotated files to keep |
-| `MCP_CONFIRM` | `mrtr` | `mrtr` or `off` |
-| `MCP_CONFIRM_TTL_SECONDS` | `300` | Confirmation state lifetime |
-| `MCP_CONFIRM_SECRET` | — | HMAC key; otherwise generated once at `logs/.confirm-secret` |
-| `MCP_TRASH` | `auto` | `auto`, `always`, or `never` |
-| `MCP_TRASH_DIR` | `#trash` | Folder under the share, or an absolute `{share}` template |
-
-The same settings can live in `settings.json` under `server.audit` (`enabled`, `path`, `max_bytes`, `keep`), `server.confirm` (`mode`, `ttl_seconds`) and `server.trash` (`mode`, `dir`).
-
-## 🔗 MCP Protocol
-
-The server speaks MCP **`2026-07-28`** on stdio and Streamable HTTP, through the official [`mcp` Python SDK](https://github.com/modelcontextprotocol/python-sdk) (2.3 or newer):
-
-| Version | How a client talks to it |
-|---------|--------------------------|
-| `2026-07-28` | No handshake. Every request carries its version in `params._meta` (and, over HTTP, in the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers); `server/discover` returns versions, capabilities and instructions |
-| `2025-11-25` and earlier | `initialize` handshake first, handled by the SDK's fallback |
-
-Clients that support both (such as the official SDKs in `auto` mode) pick `2026-07-28`. Destructive calls use its `InputRequiredResult` form for confirmation. The Xiaozhi bridge is separate and speaks Xiaozhi's `2024-11-05` dialect.
-
-### What a client gets
-
-- **Tools** named `<object>_<verb>` and grouped by area (`file_*`, `download_*`, `container_*`, `iscsi_*`, `user_*`…), each with a `title`, a description that names related tools, a JSON input schema, and annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
-- **Instructions** at discover/initialize: how to target a NAS, where to start, how confirmation works, and which calls are expensive.
-- **Results** as one JSON object, twice: as `structuredContent` for code, and as JSON text for the model, wrapped in `<untrusted-data>` tags because it carries NAS-written strings (file names, file contents, logs). Lists come back under `items`. `file_read` in text mode returns the file as written in the text channel and `{path, encoding, content}` in `structuredContent`.
-- **Failures** with `isError: true` and `{"success": false, "error": {"code": "...", "message": "..."}}` in both channels, e.g. `authentication_failed`, `path_outside_roots`, `confirmation_required`.
-
-No tool declares an `outputSchema`: DSM payloads differ by API and DSM version, so the only schema true for every tool is "an object", and repeating that on 100+ tools would cost every client tokens without telling the model anything.
-
-## 🛠️ Available MCP Tools
-
-### 🔐 Authentication
-- **`session_status`** - Check authentication status and active sessions
-- **`nas_list`** - List all configured NAS units from settings.json
-- **`session_login`** - Authenticate with Synology NAS *(conditional)*
-- **`session_logout`** - Logout from session *(conditional)*
-
-### 📁 File System Operations
-- **`share_list`** - List all available NAS shares
-- **`file_list`** - List one folder's entries with metadata, and DSM's `total`
-  - `path` (required): Directory path starting with `/`
-  - `offset`, `limit` (optional): Page through large folders (`limit: 0` lists all)
-  - `sort_by`, `sort_direction`, `pattern` (glob), `filetype` (`file`/`dir`/`all`) (optional)
-- **`file_info`** - Get detailed file/directory information
-  - `path` (required): File path starting with `/`
-- **`file_read`** - Read strict UTF-8 text or lossless base64 content
-  - `path` (required): File path starting with `/`
-  - `encoding` (optional): `text` (default) or `base64`
-  - `max_bytes` (optional): Maximum raw bytes to read (default 1 MiB, hard limit 8 MiB)
-- **`file_search`** - Recursively search for files and folders by name
-  - `path` (required): Search directory
-  - `pattern` (required): Case-insensitive substring of the name (e.g., `invoice`, `.pdf`). Wildcards are not special — DSM matches `report` and `*report*` identically.
-- **`file_create`** - Create new files with content
-  - `path` (required): Full file path starting with `/`
-  - `content` (optional): File content (default: empty string)
-  - `overwrite` (optional): Overwrite existing files (default: false)
-  - `encoding` (optional): `text` (default) or strict `base64`; decoded content is limited to 8 MiB
-- **`folder_create`** - Create new directories
-  - `folder_path` (required): Parent directory path starting with `/`
-  - `name` (required): New directory name
-  - `force_parent` (optional): Create parent directories if needed (default: false)
-- **`file_delete`** - Delete files or directories (auto-detects type)
-  - `path` (required): File/directory path starting with `/`
-- **`file_rename`** - Rename files or directories
-  - `path` (required): Current file path
-  - `new_name` (required): New filename
-- **`file_move`** - Move files to new location
-  - `source_path` (required): Source file path
-  - `destination_path` (required): Destination path
-  - `overwrite` (optional): Overwrite existing files
-- **`file_copy`** - Copy a regular file inside the NAS without sending its bytes through the MCP client
-  - `source_path` (required): Source file path
-  - `destination_folder` (required): Existing destination directory; the filename is preserved
-  - `overwrite` (optional): Overwrite an existing same-named file (default: false)
-
-- **`folder_size`** - Total bytes, file count and folder count under one or more paths (`paths`)
-- **`file_md5`** - MD5 of a file, computed on the NAS (`path`)
-- **`file_thumbnail`** - Thumbnail of a photo or indexed video, returned as image content (`path`, optional `size`: `small`/`medium`/`large`/`original`)
-- **`archive_list`** - Entries inside a zip, gz, tar, tgz, tbz, bz2, rar, 7z or iso (`path`)
-- **`archive_extract`** - Extract into an existing folder (`file_path`, `dest_folder_path`; optional `overwrite`, `keep_dir`, `create_subfolder`, `password`). `overwrite: true` needs confirmation
-- **`archive_compress`** - Create a new zip or 7z (`paths`, `dest_file_path`; optional `format`, `level`, `password`). Refused when the archive exists
-- **`share_link_list`** - The MCP account's sharing links with url, expiry and status
-- **`share_link_create`** - **Needs confirmation.** Public download link per path (`paths`; optional `password`, `date_expired`, `date_available` as `YYYY-MM-DD`)
-- **`share_link_delete`** - **Needs confirmation.** Delete links by `ids`
-
-`file_copy` verifies the destination path and byte count. It is not a consistent
-backup method for a live SQLite database; use SQLite's online backup mechanism
-for databases that may be changing during the copy.
-
-### 📥 Download Station Management
-- **`download_info`** - Get Download Station information
-- **`download_task_list`** - List all download tasks with status
-  - `offset` (optional): Pagination offset
-  - `limit` (optional): Max tasks to return
-- **`download_task_create`** - Create new download task
-  - `uri` (required): Download URL or magnet link
-  - `destination` (optional): Download folder path
-- **`download_task_pause`** - Pause download tasks
-  - `task_ids` (required): Array of task IDs
-- **`download_task_resume`** - Resume paused tasks
-  - `task_ids` (required): Array of task IDs  
-- **`download_task_delete`** - Delete download tasks
-  - `task_ids` (required): Array of task IDs
-  - `force_complete` (optional): Force delete completed
-- **`download_stats`** - Get download/upload statistics
-- **`download_file_list`** - List files in the Download Station destination folder
-  - `destination` (optional): Folder to list (default: Download Station's destination)
-
-### 🏥 Health Monitoring
-- **`system_info`** - Get system model, serial, DSM version, uptime, temperature
-- **`system_utilization`** - Get real-time CPU, memory, swap, and disk I/O utilization
-- **`disk_list`** - List all physical disks with SMART status, model, temp, size
-- **`disk_smart`** - Get detailed SMART attributes for a specific disk
-- **`volume_list`** - List all volumes with status, size, usage, filesystem type
-- **`storage_pool_list`** - List RAID/storage pools with level, status, member disks
-- **`iscsi_lun_list`** - List all iSCSI LUNs with name, UUID, size, type, status and backing volume. To see which target a LUN is attached to, use `iscsi_target_list` - DSM does not report mappings on the LUN side.
-- **`iscsi_lun_get`** - Get details for a single iSCSI LUN
-  - `name` (required): LUN name or UUID from `iscsi_lun_list` output
-- **`network_status`** - Get network interface status and transfer rates
-- **`ups_status`** - Get UPS status, battery level, power readings
-- **`package_list`** - List installed packages and their running status
-- **`system_log`** - Get recent system log entries
-- **`health_summary`** - Aggregate system info, utilization, disk health, and volume status
-
-### 🔄 DSM Updates & Security Posture
-- **`update_status`** - Read-only: installed DSM version, available update (version, security release, whether it reboots), download/install state, packages with pending updates, auto-update policy
-- **`security_posture`** - Read-only: QuickConnect, auto-block and its allow list, Telnet/SSH, HTTPS redirect, firewall, 2FA enforcement, admin/guest account state, administrators, Security Advisor findings
-- **`terminal_set`** - Turn Telnet/SSH on or off *(confirm=true)*
-- **`autoblock_set`** - Configure auto-block; enabling with an empty allow list is refused *(confirm=true)*
-- **`autoblock_allow_add`** / **`autoblock_allow_remove`** - Manage the never-block allow list *(confirm=true)*
-- **`https_redirect_set`** - Toggle DSM's HTTP→HTTPS redirect; restarts the web server *(confirm=true)*
-- **`dsm_update_download`** - Download the available DSM update; installs nothing *(confirm=true)*
-- **`dsm_update_install`** - Dry-run DSM's pre-install checks, or install with blockers/warnings/EULA each explicitly accepted; the NAS may reboot *(confirm=true to install)*
-
-### SAN Manager (iSCSI provisioning)
-
-Wraps `SYNO.Core.ISCSI.LUN` and `SYNO.Core.ISCSI.Target`. Verified against DSM
-7.3.2-86009 Update 4 on an RS1221+; other DSM builds may differ, and DSM's own
-refusal is reported as given rather than second-guessed.
-
-- **`iscsi_lun_create`** - Create a LUN on a volume; returns its `uuid` and `lun_id`
-  - `name`, `location` (e.g. `/volume2`), `size` (**in bytes**) required
-  - `type` (optional): `thin` (default, DSM `BLUN`), `advanced`, `file`, or a raw
-    DSM type name. Note `thin` and `THIN` are **different**: lowercase is the
-    friendly alias for `BLUN`, uppercase is DSM's distinct legacy type. Thick
-    types were refused on the btrfs volume this was tested against.
-  - `description` (optional)
-- **`iscsi_lun_delete`** - **DESTRUCTIVE.** Delete a LUN and everything on it
-  - `uuid` and `confirm: true` required
-- **`iscsi_target_list`** - List targets with IQN, auth type, and the LUNs mapped to each
-- **`iscsi_target_get`** - Get one target by `target_id`
-- **`iscsi_target_create`** - Create a target; returns its `target_id`
-  - `name` required; `iqn` defaults to `iqn.2000-01.com.synology:<name>`
-  - `chap_user` + `chap_password` enable CHAP. **Supply both or neither** -
-    one alone, or an empty string, is refused rather than quietly producing a
-    target with no authentication. **With neither, the target accepts any
-    initiator that can reach it.**
-  - `max_sessions` (optional, 0 = DSM default)
-- **`iscsi_target_delete`** - **DESTRUCTIVE.** Delete a target; mapped LUNs survive but become unreachable over iSCSI (`target_id`, `confirm: true`)
-- **`iscsi_target_map_luns`** - Map LUNs to a target (`target_id`, `lun_uuids`)
-- **`iscsi_target_unmap_luns`** - **DESTRUCTIVE.** Unmap LUNs, disconnecting any
-  initiator using them (`target_id`, `lun_uuids`, `confirm: true`)
-
-These tools reject any argument they do not declare, rather than ignoring it: a
-misspelled `chap_user` would otherwise create an unauthenticated target, and a
-misspelled `type` would silently take the default.
-
-### 🐳 Container Manager
-- **`container_list`** - List Container Manager containers
-  - `offset` (optional): Pagination offset
-  - `limit` (optional): Maximum containers to return
-  - `container_type` (optional): Container filter (default: `all`)
-- **`container_health_summary`** - Summarize container status, health, restart counts, and images
-- **`container_disk_usage`** - Show the read-only disk-usage summary available through Container Manager APIs
-- **`container_get`** - Get a Container Manager container
-  - `name` (required): Container name
-- **`container_start`** - Start a Container Manager container
-  - `name` (required): Container name
-- **`container_stop`** - Stop a Container Manager container
-  - `name` (required): Container name
-- **`container_restart`** - Restart a Container Manager container
-  - `name` (required): Container name
-- **`container_delete`** - Delete a Container Manager container
-  - `name` (required): Container name
-  - `force` (optional): Force deletion (default: false)
-  - `preserve_profile` (optional): Preserve Synology container profile (default: true)
-- **`container_logs`** - Get Container Manager container logs
-  - `name` (required): Container name
-  - `since` (optional): Log start time/filter
-  - `offset` (optional): Pagination offset (default: 0)
-  - `limit` (optional): Maximum log lines to return (default: 1000)
-- **`container_resource`** - Get real-time resource usage for a Container Manager container
-  - `name` (required): Container name
-- **`container_project_list`** - List Container Manager projects
-- **`container_project_get`** - Get a Container Manager project (Compose, environment, and secret fields are omitted)
-  - `name` (required): Project name
-- **`container_project_create`** - Create and save a Container Manager project definition
-  - `name` (required): Project name
-  - `share_path` (required): Project folder path on the NAS
-  - `content` (required): Docker Compose YAML content
-  - `enable_service_portal` (optional): Enable Synology service portal (default: false)
-  - `service_portal_name` (optional): Service portal name
-  - `service_portal_port` (optional): Service portal port
-  - `service_portal_protocol` (optional): Service portal protocol (default: `http`)
-  - Saves the Compose definition; call `container_project_build` to materialize it.
-- **`container_project_update`** - Update a Container Manager project
-  - `name` (required): Project name
-  - `content` (required): Docker Compose YAML content
-  - `enable_service_portal` (optional): Enable Synology service portal
-  - `service_portal_name` (optional): Service portal name
-  - `service_portal_port` (optional): Service portal port
-  - `service_portal_protocol` (optional): Service portal protocol
-- **`container_project_start`** - Start a Container Manager project
-  - `name` (required): Project name
-- **`container_project_stop`** - Stop a Container Manager project
-  - `name` (required): Project name
-- **`container_project_restart`** - Restart a Container Manager project
-  - `name` (required): Project name
-- **`container_project_build`** - Materialize or rebuild a saved Container Manager project
-  - `name` (required): Project name
-- **`container_project_clean`** - Clean a Container Manager project
-  - `name` (required): Project name
-- **`container_project_delete`** - Delete a Container Manager project
-  - `name` (required): Project name
-- **`container_image_list`** - List Container Manager images
-  - `offset` (optional): Pagination offset
-  - `limit` (optional): Maximum images to return
-  - `show_dsm` (optional): Include DSM images (default: false)
-- **`container_image_get`** - Get a Container Manager image
-  - `name` (required): Image repository name
-  - `tag` (optional): Image tag (default: `latest`)
-- **`container_image_delete`** - Delete a Container Manager image
-  - `name` (required): Image repository name
-  - `tag` (optional): Image tag (default: `latest`)
-- **`container_image_prune`** - Remove images unused by any container
-  - **`container_image_prune_preview`** provides a read-only candidate list before cleanup
-  - Uses only Container Manager APIs to delete safely identifiable unused tagged images and reports dangling images it cannot remove through DSM
-  - Does not remove containers, networks, or build cache
-- **`container_image_pull`** - Pull a Container Manager image
-  - `repository` (required): Image repository name
-  - `tag` (optional): Image tag (default: `latest`)
-- **`container_registry_list`** - List Container Manager registries
-- **`container_registry_search`** - Search Container Manager registries
-  - `query` (required): Image search query
-  - `offset` (optional): Pagination offset
-  - `limit` (optional): Maximum results to return
-- **`container_registry_tags`** - List tags for a registry image
-  - `repository` (required): Image repository name
-  - `offset` (optional): Pagination offset
-  - `limit` (optional): Maximum tags to return
-- **`container_network_list`** - List Container Manager networks
-- **`container_network_get`** - Get a Container Manager network
-  - `name` (required): Network name
-- **`container_network_create`** - Create a Container Manager network
-  - `name` (required): Network name
-  - `driver` (optional): Network driver (default: `bridge`)
-  - `subnet` (optional): Subnet CIDR
-  - `gateway` (optional): Gateway IP
-  - `ip_range` (optional): Allocatable IP range CIDR
-  - `enable_ipv6` (optional): Enable IPv6 (default: false)
-- **`container_network_delete`** - Delete a Container Manager network
-  - `name` (required): Network name
-
-### 📦 NFS Management
-- **`nfs_status`** - Get NFS service status and configuration
-- **`nfs_set`** - Enable or disable the NFS service
-- **`nfs_share_list`** - List all shared folders with their NFS permissions
-- **`nfs_share_permission_set`** - Set NFS client access permissions on a shared folder
-
-### 🗂️ Shared Folders
-- **`share_create`** - Create a shared folder on a volume
-  - `share_name`, `vol_path` (e.g. `/volume1`) required
-  - `description`, `enable_recycle_bin` (default: true), `recycle_bin_admin_only` (optional)
-
-### 👥 Users and Groups
-- **`user_list`** / **`user_get`** - List local users, or get one by name
-- **`user_create`** - Create a local user (`name`, `password`; optional `description`, `email`, `cannot_chg_passwd`, `passwd_never_expire`)
-- **`user_update`** - Rename, change password, description or email, or disable (`expired: "now"`) / enable (`expired: "normal"`) a user. A password change is treated as destructive.
-- **`user_delete`** - **DESTRUCTIVE.** Delete a local user
-- **`group_list`** / **`group_member_list`** - List groups, or the DSM user accounts in one (service accounts are omitted, so this is not an authoritative privileged-group audit)
-- **`group_member_add`** / **`group_member_remove`** - Change group membership. DSM applies it as an async task; check `verified` in the result, since `success` only means it was queued.
-- **`user_share_permission_get`** / **`user_share_permission_set`** - Read or set a user's per-share access: `[{"name": "media", "is_writable": true, "is_deny": false}]`
-
-### 🔀 Login Portal Reverse Proxy
-- **`reverse_proxy_list`** - List reverse proxy entries (Control Panel → Login Portal → Advanced → Reverse Proxy) with source, destination, HSTS, WebSocket, custom headers and access control profile
-- **`reverse_proxy_get`** - Get one entry by UUID or description
-- **`access_control_profile_list`** - List the access control profiles an entry can reference
-- **`reverse_proxy_create`** - Create an entry; refused if the description is already in use
-- **`reverse_proxy_update`** - Change some fields of an entry, keeping the rest
-- **`reverse_proxy_delete`** - **DESTRUCTIVE.** Delete an entry *(requires `confirm=true`)*
-- Every write makes DSM rebuild and reload its nginx configuration, which can take a minute on small NAS models. A write that times out is reported with `outcome_unknown: true` — list before retrying.
-
-## 🧠 Claude Code / Claude.ai Skill
-
-For Claude Code, Claude Desktop, and claude.ai users, this repo ships an Anthropic Agent Skill that teaches Claude how to use the MCP tools effectively — picking the right tool, targeting the right NAS in multi-NAS setups, preferring aggregate health checks over fan-out calls, and using correct path conventions.
-
-The skill lives at [`skills/synology-nas/`](skills/synology-nas/) and uses progressive disclosure across eight domains (auth, files, downloads, health, containers, shares/NFS, user management, updates & security) plus a reverse-proxy reference.
-
-**Install:**
-
-- **Claude Code**: copy or symlink the folder into `~/.claude/skills/synology-nas/`
-- **Claude.ai / Claude Desktop**: upload the `synology-nas/` folder via the Skills settings page
-
-The skill is purely additive — it works alongside the MCP and only triggers on Synology/NAS-related prompts.
-
-### Recovery skill
-
-[`skills/synology-recovery/`](skills/synology-recovery/) is the companion runbook for **restoring files from Btrfs share snapshots** after an accidental delete, a failed bulk operation, or a runaway script. It covers inventory, diffing a snapshot against the live share, missing-only reflink restore that shares existing data blocks, verification, and the stale-mount trap that makes a damaged share look emptier than it is. Snapshot access needs an admin path (DSM UI or SSH with `sudo`); the MCP account can verify the result but cannot read `/volume1/@sharesnap`.
-
-## ⚙️ Configuration Options
-
-> **⚠️ Security Warning: Use a Dedicated Account**
->
-> For this MCP server, create a dedicated Synology user account with appropriate permissions. This account should:
-> - Have minimal required permissions only (not admin!)
-> - Be used exclusively for MCP server automation
-> - **2FA is now supported** — if your DSM account has 2FA enabled, see the
->   [2FA / OTP Accounts](#2fa--otp-accounts-optional) section below to supply
->   an `otp_code` (one-shot) or `device_id` (persistent) field. Older guidance
->   of "no 2FA" is no longer required.
-
-### Using settings.json (Recommended)
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `SYNOLOGY_URL` | Yes* | - | NAS base URL (e.g., `http://192.168.1.100:5000`) |
-| `SYNOLOGY_USERNAME` | Yes* | - | Username for authentication |
-| `SYNOLOGY_PASSWORD` | Yes* | - | Password for authentication |
-| `AUTO_LOGIN` | No | `true` | Auto-login on server start |
-| `VERIFY_SSL` | No | `false` | Verify SSL certificates |
-| `DEBUG` | No | `false` | Enable debug logging |
-| `ENABLE_XIAOZHI` | No | `false` | Enable Xiaozhi WebSocket bridge |
-| `XIAOZHI_TOKEN` | Xiaozhi only | - | Authentication token for Xiaozhi |
-| `XIAOZHI_MCP_ENDPOINT` | No | `wss://api.xiaozhi.me/mcp/` | Xiaozhi WebSocket endpoint |
-
-*Required for auto-login and default operations
-
-### Using settings.json (Multi-NAS Support)
-
-For managing multiple Synology NAS devices, use the XDG standard config directory (`~/.config/synology-mcp/settings.json`):
-
-```bash
-mkdir -p ~/.config/synology-mcp
-touch ~/.config/synology-mcp/settings.json
-chmod 600 ~/.config/synology-mcp/settings.json  # Important: secure permissions!
-```
-
-**Note:** This follows the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html) - `~/.config/` is the standard location for user configuration files on Linux/macOS. You can customize the location by setting the `XDG_CONFIG_HOME` environment variable.
 
 **With Docker:**
-The docker-compose.yml automatically mounts your `~/.config/synology-mcp` directory into the container at `/home/mcpuser/.config/synology-mcp`, so multi-NAS works out of the box with Docker as well.
 
-**settings.json format:**
-```json
-{
-  "synology": {
-    "nas1": {
-      "host": "192.168.1.100",
-      "port": 5000,
-      "username": "admin",
-      "password": "your_password",
-      "note": "Primary NAS at home"
-    },
-    "nas2": {
-      "host": "192.168.1.200",
-      "port": 5001,
-      "username": "admin",
-      "password": "your_password",
-      "note": "Backup NAS"
-    },
-    "nas3": {
-      "url": "https://nas.example.com",
-      "username": "admin",
-      "password": "your_password",
-      "note": "NAS behind a reverse proxy"
-    }
-  },
-  "xiaozhi": {
-    "enabled": false,
-    "token": "your_xiaozhi_token",
-    "endpoint": "wss://api.xiaozhi.me/mcp/"
-  },
-  "server": {
-    "auto_login": true,
-    "verify_ssl": false,
-    "session_timeout": 3600,
-    "debug": false,
-    "log_level": "INFO"
-  }
-}
+```bash
+docker compose up -d --build                              # stdio, for local clients
+docker compose -f docker-compose.http.yml up -d --build   # Streamable HTTP
 ```
 
-**Configuration fields:**
-| Field | Required | Description |
-|-------|----------|-------------|
-| `host` | Yes* | NAS hostname or IP address |
-| `port` | No | API port (default: 5000 for HTTP, 5001 for HTTPS) |
-| `url` | Yes* | Full base URL (e.g., `https://nas.example.com`); wins over `host`/`port` — use for a NAS behind a reverse proxy |
-| `username` | Yes | NAS username |
-| `password` | Yes** | NAS password |
-| `password_env` | Yes** | Name of an environment variable holding the NAS password, read when settings.json is loaded, so the password is never stored in the file |
-| `otp_code` | No | One-shot 6-digit 2FA code (first login only, then remove) |
-| `device_id` | No | Long-lived trusted-device token from DSM (`did`); skip OTP on all future logins |
-| `note` | No | Optional description for your reference |
+For a local client, use `docker compose -f /path/to/mcp-server-synology/docker-compose.yml run --rm synology-mcp` as the command. The compose files mount `~/.config/synology-mcp` into the container. Images for `linux/amd64` and `linux/arm64` are published to `ghcr.io/igorwojda/mcp-server-synology` on each release.
 
-*Either `host` or `url` is required per NAS entry.
+**With Xiaozhi:** set `ENABLE_XIAOZHI=true` and the server serves Xiaozhi over WebSocket next to stdio. See [docs/xiaozhi.md](docs/xiaozhi.md).
 
-**Password source — set exactly one of `password` or `password_env`.** An entry with both, or whose variable is unset or empty, is skipped with a warning. Use `password_env` when a launcher fetches the password from a secret manager at start (for example `"password_env": "NAS1_PASSWORD"`); under Docker, add `- NAS1_PASSWORD` under the existing `environment:` list in docker-compose.yml, or the entry is skipped at startup.
+## 🛠️ What it can do
 
-**Notes:**
-- The server will use port 5001 (HTTPS) if port is 5001, otherwise defaults to HTTP (5000)
-- The `host`/`port` form always appends a port and derives the scheme from it, so it cannot express `https://nas.example.com` on the default 443 — set `url` directly for reverse-proxied setups
-- File permissions: `chmod 600 ~/.config/synology-mcp/settings.json` is required for security
-- The server will refuse to load settings if permissions are too open
-- Both .env and settings.json can be used together (settings.json takes priority)
+| Area | Tools | Highlights |
+|---|---|---|
+| Session | 4 | `session_status`, `nas_list`; `session_login` and `session_logout` when auto-login is off |
+| File Station | 20 | list, search, read, create, copy, move, delete to trash, folder size, MD5, thumbnails, archives, sharing links |
+| Download Station | 8 | create, pause, resume and delete download tasks |
+| Health | 13 | `health_summary`, disks and SMART, volumes, storage pools, UPS, network, logs |
+| Updates & security | 9 | `update_status`, `security_posture`, SSH/Telnet, auto-block, HTTPS redirect, DSM update |
+| iSCSI | 8 | create and delete LUNs and targets, map LUNs |
+| Container Manager | 33 | containers, Compose projects, images, registries, networks |
+| NFS | 4 | NFS service and per-share permissions |
+| Shared folders | 1 | `share_create` |
+| Users & groups | 11 | users, groups, membership, per-share permissions |
+| Reverse proxy | 6 | Login Portal reverse proxy entries and access profiles |
 
-### ⚠️ Security Recommendations
+Every tool and its arguments: [docs/tools.md](docs/tools.md).
 
-**settings.json File Permissions:**
-- **Linux/macOS (POSIX):** `chmod 600 ~/.config/synology-mcp/settings.json` is required. The server refuses to load the file if it is group- or world-readable/writable, or owned by another user.
-- **Windows:** Access control is enforced via NTFS ACLs, not POSIX mode bits. The server audits the file's security descriptor and refuses to load unless **all three** hold: (1) the owner SID matches the current user; (2) the DACL is present (a NULL DACL — "everyone full access" — is rejected); (3) no allow-ACE grants access to a principal outside the allowlist: the current user, `NT AUTHORITY\SYSTEM`, and `BUILTIN\Administrators`. Any inherited `Everyone` / `BUILTIN\Users` / `Authenticated Users` grant fails the check.
-  - Requires the optional [`pywin32`](https://pypi.org/project/pywin32/) package: `pip install pywin32`. **If pywin32 is not installed, the server fails closed and refuses to load `settings.json`.** Operators who accept the risk of an unverified file can opt back in by setting `SYNOLOGY_MCP_ALLOW_UNVERIFIED_WINDOWS_ACL=true`.
-  - The server resolves the file via `XDG_CONFIG_HOME` (default `Path.home() / ".config"`), so on Windows it lives at `%USERPROFILE%\.config\synology-mcp\settings.json` unless `XDG_CONFIG_HOME` is set.
-  - Lock down the file from an elevated PowerShell prompt (uses the same path the server loads):
+File Station paths are share-relative: `/photo/2024`, not `/volume1/photo/2024`.
 
-    ```powershell
-    # Resolve the path the SAME way the server does: $XDG_CONFIG_HOME if set,
-    # otherwise %USERPROFILE%\.config. This honors the override documented above.
-    $cfg = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { "$env:USERPROFILE\.config" }
-    $f = "$cfg\synology-mcp\settings.json"
+## 🛡️ Safety
 
-    # The server's ACL audit requires: owner == current user, no NULL DACL, and
-    # no allow-ACE outside {current user, SYSTEM, Administrators}. The steps
-    # below enforce all three.
-    #
-    # Use the *<SID> form for every built-in principal: account names like
-    # "Administrators" / "Everyone" / "Users" are localized on non-English
-    # Windows (e.g. German "Administratoren") and won't resolve. The
-    # locale-independent SIDs:
-    #   *S-1-1-0            Everyone
-    #   *S-1-5-11           Authenticated Users
-    #   *S-1-5-32-545       BUILTIN\Users
-    #   *S-1-5-32-544       BUILTIN\Administrators
-    #
-    # 1. Ensure the file is owned by the current user (the audit rejects any
-    #    other owner). /setowner requires elevation.
-    icacls $f /setowner "${env:USERNAME}"
-    # 2. Drop inherited ACEs, then revoke the common foreign grants. /grant:r
-    #    only replaces the named principal, so revoke first.
-    icacls $f /inheritance:r
-    icacls $f /remove:g "*S-1-1-0" "*S-1-5-11" "*S-1-5-32-545"
-    # Re-run `icacls $f` here; if any principal other than your user or
-    # Administrators still appears, run: icacls $f /remove:g "<that principal>"
-    # 3. Grant the current user and Administrators full control.
-    icacls $f /grant:r "${env:USERNAME}:(F)"
-    icacls $f /grant:r "*S-1-5-32-544:(F)"   # BUILTIN\Administrators (locale-independent)
-    ```
-    If the file is brand new, the `/remove:g` step is a harmless no-op.
-  - Verify: `icacls "$f"` — only your user and `*S-1-5-32-544` (Administrators) should appear.
+- **Confirmation.** Destructive calls (deletes, overwrites, public sharing links, password changes) return a confirmation form first; your client shows it and retries once you agree. Clients that can't show the form get `confirmation_required` instead.
+- **Trash.** `file_delete` moves files to `<share>/#trash/<date>/` when it can, so a mistake is recoverable.
+- **Audit log.** Every call is appended to `logs/audit.jsonl` with secrets masked. A destructive call that can't be logged is refused.
+- **Write roots.** `MCP_FILESTATION_WRITE_PATHS=/volume1/media` confines File Station writes to those folders.
+- **Profiles.** `MCP_TOOL_PROFILE=read_only` or `no_destructive` removes tools from the catalog; `MCP_DISABLED_TOOL_DOMAINS=container,nfs` removes whole areas.
 
-**SSL Certificate Verification (VERIFY_SSL):**
-- Default is `false` to support self-signed certificates on internal NAS devices
-- **If your NAS has a valid SSL certificate (e.g., from Let's Encrypt or a corporate CA), set `VERIFY_SSL=true`**
-- Setting `VERIFY_SSL=false` disables certificate verification and makes your connection vulnerable to man-in-the-middle (MITM) attacks
-- Never disable SSL verification on untrusted networks
+Details, settings and caveats (including why Container Manager inventory calls are expensive): [docs/safety.md](docs/safety.md).
 
-**Auto-Login (AUTO_LOGIN):**
-- Default is `true` for convenience with settings.json
-- Credentials are stored securely in `~/.config/synology-mcp/settings.json` with 0600 permissions
-- If you prefer manual login, set `AUTO_LOGIN=false` and use the `session_login` tool
+## ⚙️ Configuration
 
-**2FA / OTP Accounts (optional):**
+`~/.config/synology-mcp/settings.json` holds one or more NAS units, server options and the Xiaozhi settings. Highlights:
 
-The MCP server supports DSM accounts with 2FA enabled. There are two ways to use it:
+- **Several NAS units:** add more entries under `synology`; tools take `nas_name` to pick one.
+- **No password in the file:** `"password_env": "NAS_PASSWORD"` reads it from an environment variable.
+- **2FA:** a one-time `otp_code` on first login, then a long-lived `device_id`.
+- **Reverse-proxied NAS:** `"url": "https://nas.example.com"` instead of `host`/`port`.
+- **TLS:** set `"verify_ssl": true` (per NAS, or under `server`) when the NAS has a valid certificate.
 
-1. **One-shot OTP via `session_login` tool** (interactive):
-   ```json
-   { "base_url": "https://nas.lan:5001", "username": "alice", "password": "…", "otp_code": "123456" }
-   ```
-   DSM will return a `did` (device token) in the response — copy that value into `settings.json` (below) to skip OTP on future process restarts.
+Every field, the `.env` fallback, Windows file permissions and the 2FA steps: [docs/configuration.md](docs/configuration.md).
 
-2. **Persistent trusted-device token** (recommended for `AUTO_LOGIN=true`):
+## 🔗 MCP protocol
 
-   Add `otp_code` (one-shot, **first login only**) and/or `device_id` (long-lived, ongoing) fields per-NAS in `settings.json`:
+| Version | How a client talks to it |
+|---|---|
+| `2026-07-28` | No handshake. Each request carries its version in `params._meta` (over HTTP also in the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers); `server/discover` returns versions, capabilities and instructions |
+| `2025-11-25` and earlier | `initialize` handshake first, handled by the SDK fallback |
 
-   ```json
-   {
-     "synology": {
-       "nas1": {
-         "host": "192.168.1.100", "port": 5001,
-         "username": "alice", "password": "…",
-         "otp_code": "123456",
-         "note": "primary — 2FA enabled"
-       }
-     }
-   }
-   ```
+What a client gets:
 
-   **Workflow:**
-   1. Set `otp_code` to a fresh 6-digit code from your authenticator and start the server.
-   2. On the first successful login, the server logs a warning line like:
-      `nas1: 2FA bootstrap — copy this device_id into settings.json to skip OTP on future starts: <did>`
-      Copy the `<did>` value.
-   3. Paste it into `device_id` and delete `otp_code`.
-   4. From now on, DSM treats this process as a trusted device — restarts, relogins after DSM error 119, and container-manager sessions all skip OTP.
+- **Results** as one JSON object, twice: `structuredContent` for code, and JSON text for the model wrapped in `<untrusted-data>` tags, because it carries NAS-written strings. Lists come back under `items`.
+- **Failures** with `isError: true` and `{"success": false, "error": {"code": "...", "message": "..."}}`, for example `authentication_failed`, `path_outside_roots`, `confirmation_required`.
+- **No `outputSchema`.** DSM payloads differ by API and DSM version, so the only schema true for every tool is "an object"; declaring it on every tool would cost tokens and tell the model nothing.
 
-   When `device_id` is present, it takes precedence over `otp_code` (trusted-device path). Legacy `.env` users can set the one-shot `SYNOLOGY_OTP_CODE` env var; for persistent `device_id`, migrate to `settings.json` (long opaque token doesn't fit an env var cleanly).
+Built on the official [`mcp` Python SDK](https://github.com/modelcontextprotocol/python-sdk) 2.3. The Xiaozhi bridge speaks Xiaozhi's own `2024-11-05` dialect.
 
-## 📖 Usage Examples
+## 🧠 Agent skills
 
-### 📁 File Operations
+Two [Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills) ship with the server:
 
-File Station paths are share-relative — `/photo`, `/documents/notes.txt` — not
-filesystem paths like `/volume1/photo`. (Note: `file_delete` additionally refuses
-paths under `/homes`, DSM's home-folder share.)
+- [`skills/synology-nas/`](skills/synology-nas/) teaches an agent to pick the right tool, target the right NAS and prefer aggregate calls such as `health_summary`.
+- [`skills/synology-recovery/`](skills/synology-recovery/) is a runbook for restoring files from Btrfs snapshots after an accidental delete.
 
-#### ✅ Creating Files and Directories
-![File Creation](assets/add.png)
+Install: copy or symlink the folder into `~/.claude/skills/` (Claude Code), or upload it in the Skills settings (Claude.ai, Claude Desktop).
 
-```json
-// file_list
-{
-  "path": "/homes"
-}
+## 🧑‍💻 Development
 
-// file_search for PDFs
-{
-  "path": "/documents",
-  "pattern": ".pdf"
-}
-
-// file_create
-{
-  "path": "/documents/notes.txt",
-  "content": "My important notes\nLine 2 of notes",
-  "overwrite": false
-}
+```bash
+uv venv && uv pip install -e ".[test]"
+pytest -m "not real_nas and not destructive"
+ruff check src/ tests/ && mypy src/
 ```
 
-#### 🗑️ Deleting Files and Directories
-![File Deletion](assets/delete.png)
-
-```json
-// file_delete: file or directory (auto-detects type)
-{
-  "path": "/temp/old-file.txt"
-}
-
-// file_move
-{
-  "source_path": "/temp/file.txt",
-  "destination_path": "/archive/file.txt"
-}
-```
-
-### ⬇️ Download Management
-
-#### 🛠️ Creating a Download Task
-![Download Sample](assets/download_sample.png)
-
-```json
-// download_task_create
-{
-  "uri": "https://example.com/file.zip",
-  "destination": "/downloads"
-}
-
-// download_task_pause
-{
-  "task_ids": ["dbid_123", "dbid_456"]
-}
-```
-
-#### 🦦 Download Results
-![Download Result](assets/download_result.png)
-
-## ✨ Features
-
-- ✅ **Unified Entry Point** - Single `main.py` supports both stdio and WebSocket clients
-- ✅ **Environment Controlled** - Switch modes via `ENABLE_XIAOZHI` environment variable
-- ✅ **Multi-Client Support** - Simultaneous Claude/Cursor + Xiaozhi access
-- ✅ **Secure Authentication** - RSA encrypted password transmission
-- ✅ **Session Management** - Persistent sessions across multiple NAS devices  
-- ✅ **Complete File Operations** - Create, delete, list, search, rename, move files with detailed metadata
-- ✅ **Directory Management** - Recursive directory operations with safety checks
-- ✅ **Download Station** - Complete torrent and download management
-- ✅ **Docker Support** - Easy containerized deployment
-- ✅ **Backward Compatible** - Existing configurations work unchanged
-- ✅ **Error Handling** - Comprehensive error reporting and recovery
-
-## 🏗️ Architecture
-
-### File Structure
-```
-mcp-server-synology/
-├── main.py                    # 🎯 Entry point: picks stdio, HTTP or Xiaozhi bridge
-├── src/
-│   ├── mcp_server.py          # MCP server: registration, dispatch, confirmation, instructions
-│   ├── multiclient_bridge.py  # Xiaozhi WebSocket + stdio bridge
-│   ├── tools/                 # One ToolSpec per tool: title, description, schema, annotations
-│   ├── tool_policy.py         # Risk tier derived from annotations
-│   ├── tool_safety.py         # Annotation buckets + untrusted-data fence
-│   ├── confirm.py, audit.py, trash.py, paths.py  # Safety: confirmation, audit trail, soft delete, write roots
-│   ├── config.py              # settings.json / env loading
-│   └── auth/, filestation/, downloadstation/, health/, update/, iscsi/,
-│       container/, nfs/, appportal/, usermanagement/  # DSM API clients
-├── skills/                    # Agent Skills: synology-nas, synology-recovery
-├── tests/
-├── docker-compose.yml, docker-compose.http.yml, Dockerfile
-└── pyproject.toml             # Dependencies (single source of truth)
-```
-
-### Mode Selection
-- **`ENABLE_XIAOZHI=false`** → `main.py` → `mcp_server.py` (stdio only)
-- **`ENABLE_XIAOZHI=true`** → `main.py` → `multiclient_bridge.py` → `mcp_server.py` (both clients)
-
-**Perfect for any workflow - from simple Claude/Cursor usage to advanced multi-client setups!** 🚀
+Tests need no NAS. How to add a tool, and the rules the server relies on: [AGENTS.md](AGENTS.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## 🙏 Credits
 

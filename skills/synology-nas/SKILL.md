@@ -144,4 +144,4 @@ Avoid:
 
 ## When tool descriptions disagree with this skill
 
-Settings live at `~/.config/synology-mcp/settings.json`. If the user reports an actual auth/config bug, point them at the project README's "Configuration Options" section and don't try to "fix" it from inside Claude.
+Settings live at `~/.config/synology-mcp/settings.json`. If the user reports an actual auth/config bug, point them at the project's [docs/configuration.md](https://github.com/igorwojda/mcp-server-synology/blob/main/docs/configuration.md) and don't try to "fix" it from inside Claude.

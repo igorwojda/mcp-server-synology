@@ -29,7 +29,7 @@ Then:
 
 - Add the name to the matching set in `tests/test_tool_safety.py`; that test fails for an unclassified tool.
 - If it is open-world, add it to `OPEN_WORLD` in `tests/test_tool_metadata.py`.
-- Add it to the tool list in README.md (a section per domain) and update the domain count table.
+- Add it to [docs/tools.md](docs/tools.md) (a section per domain), and update the tool counts in the README's "What it can do" table and the domain table in [docs/safety.md](docs/safety.md).
 - Add a CHANGELOG entry under `## [Unreleased]`.
 
 ## Rules the server relies on

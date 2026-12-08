@@ -43,6 +43,7 @@ This release redesigns the tool API; there are no compatibility aliases.
     and reports `total` so large folders can be paged.
 
 ### Changed
+- **README rewritten** as a short guide: quick start, client setup, what it can do, safety, configuration. Reference material moved to `docs/` (`tools.md`, `safety.md`, `configuration.md`, `remote-http.md`, `xiaozhi.md`). Install instructions use Git, because the `mcp-server-synology` PyPI package is the upstream project.
 - **Project links point to [igorwojda/mcp-server-synology](https://github.com/igorwojda/mcp-server-synology)**:
   package metadata, the server's `websiteUrl`, the clone command and the `ghcr.io` image name.
   The README credits the original [atom2ueki/mcp-server-synology](https://github.com/atom2ueki/mcp-server-synology).

@@ -265,7 +265,7 @@ class SynologyConfig:
                 # NULL DACL: no access control — anyone can read/write. Reject.
                 logger.warning(
                     f"{path} has a NULL DACL (no access control). "
-                    "Refusing to load. Restrict the file to your user; see README."
+                    "Refusing to load. Restrict the file to your user; see docs/configuration.md."
                 )
                 return False
 
@@ -341,7 +341,7 @@ class SynologyConfig:
                     logger.warning(
                         f"{path} DACL contains an ACE of unrecognised type "
                         f"({ace_type}); failing closed. "
-                        "Restrict the file to your user; see README."
+                        "Restrict the file to your user; see docs/configuration.md."
                     )
                     return False
 
@@ -359,7 +359,7 @@ class SynologyConfig:
                     logger.warning(
                         f"{path} DACL grants access to a principal outside the "
                         f"allowlist (SID={trustee_sid_str}, ace_type={ace_type}). "
-                        "Restrict the file to your user; see README."
+                        "Restrict the file to your user; see docs/configuration.md."
                     )
                     return False
 
