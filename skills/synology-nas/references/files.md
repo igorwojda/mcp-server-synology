@@ -15,6 +15,13 @@
 | `file_move` | Move (or rename across paths) | `source_path`, `destination_path` |
 | `file_copy` | Copy one regular file server-side into an existing folder | `source_path`, `destination_folder` |
 | `file_delete` | Delete file or directory (auto-detects type) | `path` |
+| `folder_size` | Total bytes and counts under paths (what uses space) | `paths` |
+| `file_md5` | MD5 computed on the NAS (verify a copy, find duplicates) | `path` |
+| `file_thumbnail` | See a photo: thumbnail as image content | `path` |
+| `archive_list` | Entries inside an archive | `path` |
+| `archive_extract` | Extract into an existing folder | `file_path`, `dest_folder_path` |
+| `archive_compress` | Create a new zip/7z | `paths`, `dest_file_path` |
+| `share_link_list` / `share_link_create` / `share_link_delete` | Public sharing links (create: set `password` and `date_expired` unless the user wants an open link) | — / `paths` / `ids` |
 
 All accept the optional `nas_name` / `base_url` target.
 

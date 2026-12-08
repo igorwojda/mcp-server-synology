@@ -148,6 +148,18 @@ def admit_write(
         )
         return {"folder_path": folder, "name": arguments["name"]}
 
+    if tool == "archive_extract":
+        # Extracted entries land below the folder, so a share root is a valid
+        # destination, as for a move.
+        return {
+            "dest_folder_path": validate_write_path(
+                arguments["dest_folder_path"], roots, allow_share_root=True
+            )
+        }
+
+    if tool == "archive_compress":
+        return {"dest_file_path": validate_write_path(arguments["dest_file_path"], roots)}
+
     raise KeyError(f"not a guarded File Station write: {tool}")
 
 

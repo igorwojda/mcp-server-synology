@@ -3,137 +3,16 @@
 ## [Unreleased]
 
 ### Breaking
-- **Every tool is renamed to `<object>_<verb>`**, grouped by area, without the `synology_` prefix
-  (clients already namespace tools by server): `list_directory` → `file_list`,
-  `ds_create_task` → `download_task_create`, `synology_container_start` → `container_start`.
-  Update client allow-lists (`mcp__synology__…`) and any prompts that name tools.
-  `MCP_DISABLED_TOOL_DOMAINS` values are unchanged.
-  <details><summary>Full rename table</summary>
-
-  | Old | New |
-  |---|---|
-  | `list_shares` | `share_list` |
-  | `list_directory` | `file_list` |
-  | `get_file_info` | `file_info` |
-  | `search_files` | `file_search` |
-  | `get_file_content` | `file_read` |
-  | `rename_file` | `file_rename` |
-  | `move_file` | `file_move` |
-  | `copy_file` | `file_copy` |
-  | `create_file` | `file_create` |
-  | `create_directory` | `folder_create` |
-  | `delete` | `file_delete` |
-  | `synology_status` | `session_status` |
-  | `synology_list_nas` | `nas_list` |
-  | `synology_login` | `session_login` |
-  | `synology_logout` | `session_logout` |
-  | `ds_get_info` | `download_info` |
-  | `ds_list_tasks` | `download_task_list` |
-  | `ds_create_task` | `download_task_create` |
-  | `ds_pause_tasks` | `download_task_pause` |
-  | `ds_resume_tasks` | `download_task_resume` |
-  | `ds_delete_tasks` | `download_task_delete` |
-  | `ds_get_statistics` | `download_stats` |
-  | `ds_list_downloaded_files` | `download_file_list` |
-  | `synology_system_info` | `system_info` |
-  | `synology_utilization` | `system_utilization` |
-  | `synology_disk_health` | `disk_list` |
-  | `synology_disk_smart` | `disk_smart` |
-  | `synology_volume_status` | `volume_list` |
-  | `synology_storage_pool` | `storage_pool_list` |
-  | `synology_lun_list` | `iscsi_lun_list` |
-  | `synology_lun_get` | `iscsi_lun_get` |
-  | `synology_network` | `network_status` |
-  | `synology_ups` | `ups_status` |
-  | `synology_services` | `package_list` |
-  | `synology_system_log` | `system_log` |
-  | `synology_health_summary` | `health_summary` |
-  | `synology_update_status` | `update_status` |
-  | `synology_security_posture` | `security_posture` |
-  | `synology_terminal_set` | `terminal_set` |
-  | `synology_autoblock_set` | `autoblock_set` |
-  | `synology_autoblock_allow_add` | `autoblock_allow_add` |
-  | `synology_autoblock_allow_remove` | `autoblock_allow_remove` |
-  | `synology_https_redirect_set` | `https_redirect_set` |
-  | `synology_dsm_update_download` | `dsm_update_download` |
-  | `synology_dsm_update_install` | `dsm_update_install` |
-  | `synology_lun_create` | `iscsi_lun_create` |
-  | `synology_lun_delete` | `iscsi_lun_delete` |
-  | `synology_target_list` | `iscsi_target_list` |
-  | `synology_target_get` | `iscsi_target_get` |
-  | `synology_target_create` | `iscsi_target_create` |
-  | `synology_target_delete` | `iscsi_target_delete` |
-  | `synology_target_map_lun` | `iscsi_target_map_luns` |
-  | `synology_target_unmap_lun` | `iscsi_target_unmap_luns` |
-  | `synology_nfs_status` | `nfs_status` |
-  | `synology_nfs_enable` | `nfs_set` |
-  | `synology_nfs_list_shares` | `nfs_share_list` |
-  | `synology_nfs_set_permission` | `nfs_share_permission_set` |
-  | `synology_create_share` | `share_create` |
-  | `synology_reverse_proxy_list` | `reverse_proxy_list` |
-  | `synology_reverse_proxy_get` | `reverse_proxy_get` |
-  | `synology_access_control_profile_list` | `access_control_profile_list` |
-  | `synology_reverse_proxy_create` | `reverse_proxy_create` |
-  | `synology_reverse_proxy_update` | `reverse_proxy_update` |
-  | `synology_reverse_proxy_delete` | `reverse_proxy_delete` |
-  | `synology_list_users` | `user_list` |
-  | `synology_get_user` | `user_get` |
-  | `synology_create_user` | `user_create` |
-  | `synology_set_user` | `user_update` |
-  | `synology_delete_user` | `user_delete` |
-  | `synology_list_groups` | `group_list` |
-  | `synology_list_group_members` | `group_member_list` |
-  | `synology_add_user_to_group` | `group_member_add` |
-  | `synology_remove_user_from_group` | `group_member_remove` |
-  | `synology_get_user_permissions` | `user_share_permission_get` |
-  | `synology_set_user_permissions` | `user_share_permission_set` |
-  | `synology_container_list` | `container_list` |
-  | `synology_container_health_summary` | `container_health_summary` |
-  | `synology_container_disk_usage` | `container_disk_usage` |
-  | `synology_container_get` | `container_get` |
-  | `synology_container_start` | `container_start` |
-  | `synology_container_stop` | `container_stop` |
-  | `synology_container_restart` | `container_restart` |
-  | `synology_container_delete` | `container_delete` |
-  | `synology_container_logs` | `container_logs` |
-  | `synology_container_resource` | `container_resource` |
-  | `synology_container_project_list` | `container_project_list` |
-  | `synology_container_project_get` | `container_project_get` |
-  | `synology_container_project_create` | `container_project_create` |
-  | `synology_container_project_update` | `container_project_update` |
-  | `synology_container_project_start` | `container_project_start` |
-  | `synology_container_project_stop` | `container_project_stop` |
-  | `synology_container_project_restart` | `container_project_restart` |
-  | `synology_container_project_build` | `container_project_build` |
-  | `synology_container_project_clean` | `container_project_clean` |
-  | `synology_container_project_delete` | `container_project_delete` |
-  | `synology_container_image_list` | `container_image_list` |
-  | `synology_container_image_get` | `container_image_get` |
-  | `synology_container_image_delete` | `container_image_delete` |
-  | `synology_container_image_prune_preview` | `container_image_prune_preview` |
-  | `synology_container_image_prune` | `container_image_prune` |
-  | `synology_container_image_pull` | `container_image_pull` |
-  | `synology_container_registry_list` | `container_registry_list` |
-  | `synology_container_registry_search` | `container_registry_search` |
-  | `synology_container_registry_tags` | `container_registry_tags` |
-  | `synology_container_network_list` | `container_network_list` |
-  | `synology_container_network_get` | `container_network_get` |
-  | `synology_container_network_create` | `container_network_create` |
-  | `synology_container_network_delete` | `container_network_delete` |
-
-  </details>
-- **`synology_container_registry_download` is removed.** It was the same call as
-  `container_image_pull`; use that.
+This release redesigns the tool API; there are no compatibility aliases.
+- **Tools are named `<object>_<verb>`**, grouped by area, without a `synology_` prefix (clients
+  already namespace tools by server): `file_list`, `download_task_create`, `container_start`,
+  `iscsi_target_map_luns`, `user_share_permission_set`.
 - **Every result is one JSON object**, returned as `structuredContent` and as fenced JSON text.
-  Lists come back under `items`. Handlers that answered with prose now answer with objects:
-  `session_status`, `session_login`, `session_logout`, and `file_create`, `folder_create`,
-  `file_delete` and the `download_task_*` writes, which used to prefix their JSON with
-  "Create file result:" and similar. `file_read` in text mode still returns the file as written
-  in the text channel, with `{path, encoding, content}` in `structuredContent`.
-- **Login and logout failures set `isError: true`** (`authentication_failed`, `logout_failed`,
-  `invalid_base_url`). They used to come back as ordinary text with `isError: false`.
-- **Unexpected exceptions** come back as `{"success": false, "error": {"code": "internal_error", …}}`
-  instead of a bare "Error executing …" string.
+  Lists come back under `items`. `file_read` in text mode returns the file as written in the text
+  channel, with `{path, encoding, content}` in `structuredContent`.
+- **Failures set `isError: true`** with `{"success": false, "error": {"code", "message"}}`, including
+  login/logout failures (`authentication_failed`, `logout_failed`, `invalid_base_url`), unknown
+  tools (`unknown_tool`) and unexpected exceptions (`internal_error`).
 - **Requires `mcp>=2.3.0`**, the SDK release that serves MCP `2026-07-28`.
 
 ### Added
@@ -152,6 +31,16 @@
 - **README: MCP protocol section**, Claude Code and Codex CLI setup (`claude mcp add` /
   `codex mcp add`), and the previously undocumented tools: users and groups, `share_create`,
   `download_file_list`, `iscsi_target_delete`.
+- **File Station API coverage** (checked against Synology's File Station API guide; every API used
+  is available since DSM 6.0):
+  - `folder_size` and `file_md5` run DSM's background tasks and wait for the result.
+  - `file_thumbnail` returns the thumbnail as MCP image content (up to 4 MiB).
+  - `archive_list`, `archive_extract` and `archive_compress` handle zip/7z/tar archives. Extract
+    with `overwrite` and compress follow the write roots; compress refuses an existing destination.
+  - `share_link_list`, `share_link_create` and `share_link_delete` manage public sharing links.
+    Creating or deleting a link always asks for confirmation.
+  - `file_list` gained `offset`, `limit`, `sort_by`, `sort_direction`, `pattern` and `filetype`,
+    and reports `total` so large folders can be paged.
 
 ### Changed
 - **Sharper tool descriptions** — 47 thin descriptions ("Start a container", "Delete a Docker

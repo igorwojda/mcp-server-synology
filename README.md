@@ -441,7 +441,7 @@ MCP_DISABLED_TOOL_DOMAINS=container,nfs
 | Domain | Tools | Covers |
 |---|---|---|
 | `session` | 4 | `session_status`, `nas_list`, `session_login`, `session_logout` |
-| `file_station` | 11 | File Station: files, folders, uploads, links |
+| `file_station` | 20 | File Station: files, folders, archives, thumbnails, sharing links |
 | `download_station` | 8 | Download Station tasks |
 | `health` | 13 | system health, storage, DSM/package status, **`iscsi_lun_list`/`iscsi_lun_get`** |
 | `update_security` | 9 | DSM update and hardening settings |
@@ -528,8 +528,10 @@ No tool declares an `outputSchema`: DSM payloads differ by API and DSM version, 
 
 ### 📁 File System Operations
 - **`share_list`** - List all available NAS shares
-- **`file_list`** - List directory contents with metadata
+- **`file_list`** - List one folder's entries with metadata, and DSM's `total`
   - `path` (required): Directory path starting with `/`
+  - `offset`, `limit` (optional): Page through large folders (`limit: 0` lists all)
+  - `sort_by`, `sort_direction`, `pattern` (glob), `filetype` (`file`/`dir`/`all`) (optional)
 - **`file_info`** - Get detailed file/directory information
   - `path` (required): File path starting with `/`
 - **`file_read`** - Read strict UTF-8 text or lossless base64 content
@@ -561,6 +563,16 @@ No tool declares an `outputSchema`: DSM payloads differ by API and DSM version, 
   - `source_path` (required): Source file path
   - `destination_folder` (required): Existing destination directory; the filename is preserved
   - `overwrite` (optional): Overwrite an existing same-named file (default: false)
+
+- **`folder_size`** - Total bytes, file count and folder count under one or more paths (`paths`)
+- **`file_md5`** - MD5 of a file, computed on the NAS (`path`)
+- **`file_thumbnail`** - Thumbnail of a photo or indexed video, returned as image content (`path`, optional `size`: `small`/`medium`/`large`/`original`)
+- **`archive_list`** - Entries inside a zip, gz, tar, tgz, tbz, bz2, rar, 7z or iso (`path`)
+- **`archive_extract`** - Extract into an existing folder (`file_path`, `dest_folder_path`; optional `overwrite`, `keep_dir`, `create_subfolder`, `password`). `overwrite: true` needs confirmation
+- **`archive_compress`** - Create a new zip or 7z (`paths`, `dest_file_path`; optional `format`, `level`, `password`). Refused when the archive exists
+- **`share_link_list`** - The MCP account's sharing links with url, expiry and status
+- **`share_link_create`** - **Needs confirmation.** Public download link per path (`paths`; optional `password`, `date_expired`, `date_available` as `YYYY-MM-DD`)
+- **`share_link_delete`** - **Needs confirmation.** Delete links by `ids`
 
 `file_copy` verifies the destination path and byte count. It is not a consistent
 backup method for a live SQLite database; use SQLite's online backup mechanism

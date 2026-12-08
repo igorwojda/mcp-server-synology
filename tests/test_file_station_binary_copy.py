@@ -290,7 +290,7 @@ def test_copy_rejects_directories(monkeypatch):
 
 HANDLER_CASES = [
     ("_handle_list_shares", {}, "list_shares", []),
-    ("_handle_list_directory", {"path": "/share"}, "list_directory", []),
+    ("_handle_list_directory", {"path": "/share"}, "list_directory_page", {}),
     ("_handle_get_file_info", {"path": "/share/a"}, "get_file_info", {}),
     ("_handle_search_files", {"path": "/share", "pattern": "a"}, "search_files", []),
     ("_handle_get_file_content", {"path": "/share/a"}, "get_file_content", "text"),

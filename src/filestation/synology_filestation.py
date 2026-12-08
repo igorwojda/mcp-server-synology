@@ -495,6 +495,316 @@ class SynologyFileStation:
             except Exception:
                 pass  # Best-effort cleanup; a failure here must not mask results.
 
+    # ------------------------------------------------------------------
+    # Paged listing, background tasks, archives, thumbnails, sharing links.
+    # Shapes follow the Synology File Station API guide; every API used here
+    # is available since DSM 6.0.
+    # ------------------------------------------------------------------
+
+    LIST_SORT_KEYS = ("name", "size", "user", "group", "mtime", "atime", "ctime", "crtime", "posix", "type")
+    TASK_POLL_INTERVAL = 0.5
+    THUMB_SIZES = ("small", "medium", "large", "original")
+    MAX_THUMB_BYTES = 4 * 1024 * 1024
+
+    def list_directory_page(
+        self,
+        path: str,
+        offset: int = 0,
+        limit: int = 0,
+        sort_by: Optional[str] = None,
+        sort_direction: Optional[str] = None,
+        pattern: Optional[str] = None,
+        filetype: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """One page of a folder listing, with DSM's total so truncation is visible.
+
+        `limit=0` lists everything (DSM's own default). `pattern` is a glob
+        on the name; `filetype` is "file", "dir" or "all".
+        """
+        if sort_by is not None and sort_by not in self.LIST_SORT_KEYS:
+            raise ValueError(f"sort_by must be one of {', '.join(self.LIST_SORT_KEYS)}")
+        if sort_direction is not None and sort_direction not in ("asc", "desc"):
+            raise ValueError("sort_direction must be 'asc' or 'desc'")
+        if filetype is not None and filetype not in ("file", "dir", "all"):
+            raise ValueError("filetype must be 'file', 'dir' or 'all'")
+        params: Dict[str, Any] = {
+            "folder_path": self._format_path(path),
+            "offset": offset,
+            "limit": limit,
+            "additional": json.dumps(["time", "size", "owner", "perm"]),
+        }
+        if sort_by:
+            params["sort_by"] = sort_by
+        if sort_direction:
+            params["sort_direction"] = sort_direction
+        if pattern:
+            params["pattern"] = pattern
+        if filetype:
+            params["filetype"] = filetype
+        data = self._make_request("SYNO.FileStation.List", "2", "list", **params)
+        files = data.get("files", [])
+        return {
+            "success": True,
+            "path": self._format_path(path),
+            "total": data.get("total", len(files)),
+            "offset": data.get("offset", offset),
+            "items": [self._format_entry(f) for f in files],
+        }
+
+    def _format_entry(self, file_info: Dict[str, Any]) -> Dict[str, Any]:
+        """One List/getinfo entry in the shape every File Station tool returns."""
+        item: Dict[str, Any] = {
+            "name": file_info.get("name"),
+            "path": file_info.get("path"),
+            "type": "directory" if file_info.get("isdir") else "file",
+            "size": self._extract_size(file_info),
+        }
+        additional = file_info.get("additional") or {}
+        time_info = additional.get("time")
+        if time_info:
+            item.update(
+                {
+                    "created": time_info.get("crtime"),
+                    "modified": time_info.get("mtime"),
+                    "accessed": time_info.get("atime"),
+                }
+            )
+        owner_info = additional.get("owner")
+        if owner_info:
+            item["owner"] = owner_info.get("user", "unknown")
+            item["group"] = owner_info.get("group", "unknown")
+        perm_info = additional.get("perm")
+        if perm_info:
+            item["permissions"] = perm_info.get("posix", "unknown")
+        return item
+
+    def _run_task(
+        self,
+        api: str,
+        version: str,
+        start_params: Dict[str, Any],
+        timeout: float,
+    ) -> Dict[str, Any]:
+        """Start a non-blocking File Station task and poll it to the end.
+
+        The guide's pattern for DirSize, MD5, Extract and Compress: `start`
+        returns a taskid, `status` reports `finished`, `stop` cancels. A task
+        still running at the deadline is stopped, so it does not keep working
+        on the NAS after the caller gave up.
+        """
+        started = self._make_request(api, version, "start", **start_params)
+        task_id = started.get("taskid")
+        if not task_id:
+            raise Exception(f"{api} did not return a task id")
+        quoted = json.dumps(task_id)
+        deadline = time.monotonic() + timeout
+        while True:
+            status = self._make_request(api, version, "status", taskid=quoted)
+            if status.get("finished"):
+                return status
+            if time.monotonic() >= deadline:
+                try:
+                    self._make_request(api, version, "stop", taskid=quoted)
+                except Exception:
+                    pass  # Best effort; the timeout is the error to report.
+                raise TimeoutError(f"{api} did not finish within {timeout:.0f}s and was stopped")
+            time.sleep(self.TASK_POLL_INTERVAL)
+
+    def folder_size(self, paths: List[str], timeout: float = 300.0) -> Dict[str, Any]:
+        """Total size, file count and folder count under one or more paths."""
+        formatted = [self._format_path(p) for p in paths]
+        status = self._run_task(
+            "SYNO.FileStation.DirSize", "2", {"path": json.dumps(formatted)}, timeout
+        )
+        return {
+            "success": True,
+            "paths": formatted,
+            "total_size": status.get("total_size"),
+            "num_file": status.get("num_file"),
+            "num_dir": status.get("num_dir"),
+        }
+
+    def file_md5(self, path: str, timeout: float = 600.0) -> Dict[str, Any]:
+        """MD5 of one file, computed on the NAS."""
+        formatted = self._format_path(path)
+        status = self._run_task(
+            "SYNO.FileStation.MD5", "2", {"file_path": json.dumps(formatted)}, timeout
+        )
+        return {"success": True, "path": formatted, "md5": status.get("md5")}
+
+    def archive_list(self, path: str, offset: int = 0, limit: int = -1) -> Dict[str, Any]:
+        """Entries inside an archive (zip, gz, tar, tgz, tbz, bz2, rar, 7z, iso)."""
+        formatted = self._format_path(path)
+        data = self._make_request(
+            "SYNO.FileStation.Extract",
+            "2",
+            "list",
+            file_path=json.dumps(formatted),
+            offset=offset,
+            limit=limit,
+        )
+        items = data.get("items", data.get("files", []))
+        return {
+            "success": True,
+            "path": formatted,
+            "total": data.get("total", len(items)),
+            "items": items,
+        }
+
+    def archive_extract(
+        self,
+        file_path: str,
+        dest_folder_path: str,
+        overwrite: bool = False,
+        keep_dir: bool = True,
+        create_subfolder: bool = False,
+        password: Optional[str] = None,
+        timeout: float = 1800.0,
+    ) -> Dict[str, Any]:
+        """Extract an archive into a folder and wait for DSM to finish."""
+        source = self._format_path(file_path)
+        dest = self._format_path(dest_folder_path)
+        params: Dict[str, Any] = {
+            "file_path": json.dumps(source),
+            "dest_folder_path": json.dumps(dest),
+            "overwrite": json.dumps(bool(overwrite)),
+            "keep_dir": json.dumps(bool(keep_dir)),
+            "create_subfolder": json.dumps(bool(create_subfolder)),
+        }
+        if password:
+            params["password"] = json.dumps(password)
+        self._run_task("SYNO.FileStation.Extract", "2", params, timeout)
+        return {"success": True, "file_path": source, "dest_folder_path": dest}
+
+    def archive_compress(
+        self,
+        paths: List[str],
+        dest_file_path: str,
+        archive_format: str = "zip",
+        level: str = "moderate",
+        password: Optional[str] = None,
+        timeout: float = 1800.0,
+    ) -> Dict[str, Any]:
+        """Compress files and folders into a new archive.
+
+        DSM's default mode ("add") merges into an archive that already exists,
+        silently changing it, so an existing destination is refused instead.
+        """
+        if archive_format not in ("zip", "7z"):
+            raise ValueError("format must be 'zip' or '7z'")
+        if level not in ("moderate", "store", "fastest", "best"):
+            raise ValueError("level must be moderate, store, fastest or best")
+        sources = [self._format_path(p) for p in paths]
+        dest = self._format_path(dest_file_path)
+        if self._path_exists(dest):
+            raise FileExistsError(f"Destination archive already exists: {dest}")
+        params: Dict[str, Any] = {
+            "path": json.dumps(sources),
+            "dest_file_path": json.dumps(dest),
+            "format": archive_format,
+            "level": level,
+            "mode": "add",
+        }
+        if password:
+            params["password"] = json.dumps(password)
+        self._run_task("SYNO.FileStation.Compress", "3", params, timeout)
+        return {"success": True, "paths": sources, "dest_file_path": dest}
+
+    def thumbnail(self, path: str, size: str = "medium") -> Dict[str, Any]:
+        """A thumbnail of an image (or of a video in an indexed folder)."""
+        if size not in self.THUMB_SIZES:
+            raise ValueError(f"size must be one of {', '.join(self.THUMB_SIZES)}")
+        formatted = self._format_path(path)
+        headers = {"X-SYNO-TOKEN": self.syno_token} if self.syno_token else None
+        response = requests.get(
+            f"{self.base_url}/webapi/entry.cgi",
+            params={
+                "api": "SYNO.FileStation.Thumb",
+                "version": "2",
+                "method": "get",
+                "path": json.dumps(formatted),
+                "size": size,
+                "_sid": self.session_id,
+            },
+            headers=headers,
+            verify=self.verify_ssl,
+            stream=True,
+            timeout=30,
+        )
+        try:
+            response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "")
+            if "application/json" in content_type:
+                body = response.json()
+                code = body.get("error", {}).get("code", "unknown")
+                raise Exception(f"Synology API error: {code}")
+            chunks, total = [], 0
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                total += len(chunk)
+                if total > self.MAX_THUMB_BYTES:
+                    raise ValueError(
+                        f"Thumbnail exceeds {self.MAX_THUMB_BYTES} bytes; use a smaller size"
+                    )
+                chunks.append(chunk)
+        finally:
+            response.close()
+        mime_type = content_type.split(";")[0].strip() or "image/jpeg"
+        if not mime_type.startswith("image/"):
+            raise Exception(f"DSM returned {mime_type or 'no content type'}, not an image")
+        return {
+            "path": formatted,
+            "size": size,
+            "mime_type": mime_type,
+            "data": base64.b64encode(b"".join(chunks)).decode("ascii"),
+        }
+
+    def share_link_list(self, offset: int = 0, limit: int = 0) -> Dict[str, Any]:
+        """Sharing links owned by the MCP account."""
+        data = self._make_request(
+            "SYNO.FileStation.Sharing", "3", "list", offset=offset, limit=limit
+        )
+        links = data.get("links", [])
+        return {
+            "success": True,
+            "total": data.get("total", len(links)),
+            "offset": data.get("offset", offset),
+            "items": links,
+        }
+
+    def share_link_create(
+        self,
+        paths: List[str],
+        password: Optional[str] = None,
+        date_expired: Optional[str] = None,
+        date_available: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Create one sharing link per path. Dates are YYYY-MM-DD on the NAS clock."""
+        formatted = [self._format_path(p) for p in paths]
+        params: Dict[str, Any] = {"path": json.dumps(formatted)}
+        if password:
+            if len(password) > 16:
+                raise ValueError("password can be at most 16 characters")
+            params["password"] = json.dumps(password)
+        if date_expired:
+            params["date_expired"] = json.dumps(date_expired)
+        if date_available:
+            params["date_available"] = json.dumps(date_available)
+        data = self._make_request("SYNO.FileStation.Sharing", "3", "create", **params)
+        links = [
+            # The QR code is a base64 PNG per link: large, and redundant with the URL.
+            {k: v for k, v in link.items() if k != "qrcode"}
+            for link in data.get("links", [])
+        ]
+        failed = [link for link in links if link.get("error")]
+        return {"success": not failed, "items": links, "failed": failed}
+
+    def share_link_delete(self, ids: List[str]) -> Dict[str, Any]:
+        """Delete sharing links by id (ids from share_link_list)."""
+        self._make_request(
+            "SYNO.FileStation.Sharing", "3", "delete", id=json.dumps(list(ids))
+        )
+        return {"success": True, "deleted": list(ids)}
+
     def rename_file(self, path: str, new_name: str) -> Dict[str, Any]:
         """Rename a file or directory.
 

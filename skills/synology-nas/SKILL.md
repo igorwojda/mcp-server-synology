@@ -144,4 +144,4 @@ Avoid:
 
 ## When tool descriptions disagree with this skill
 
-Settings live at `~/.config/synology-mcp/settings.json`. Server versions up to 1.10.0 said "secrets.json" in some tool descriptions; that file does not exist. If the user reports an actual auth/config bug, point them at the project README's "Configuration Options" section and don't try to "fix" it from inside Claude.
+Settings live at `~/.config/synology-mcp/settings.json`. If the user reports an actual auth/config bug, point them at the project README's "Configuration Options" section and don't try to "fix" it from inside Claude.

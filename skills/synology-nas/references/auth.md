@@ -69,7 +69,6 @@ Port 5001 enables HTTPS; anything else uses HTTP. The `note` is for the user's r
   - Persistent: store `device_id` (long-lived trusted-device token) per-NAS in `settings.json`. Auto-login then skips OTP, and silent re-login after DSM error 119 also uses the device token. When `device_id` is set, `otp_code` is ignored.
   For `.env` legacy single-NAS, `SYNOLOGY_OTP_CODE` is honored as a one-shot code on first login; for ongoing reuse, migrate to `settings.json`.
 - **Session expiry**: long-idle sessions can be invalidated by DSM. If a tool returns a session error, re-running after a `session_login` usually fixes it. Don't loop on retry — diagnose with `session_status` first.
-- **`secrets.json` in older versions**: server versions up to 1.10.0 said "from secrets.json" in some tool descriptions. The actual file is `settings.json`; there is nothing to recreate.
 
 ## Workflow examples
 

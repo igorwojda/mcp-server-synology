@@ -63,8 +63,8 @@ from usermanagement import SynologyUserManager
 # together and what the server enforces around them.
 SERVER_INSTRUCTIONS = """\
 Tools for one or more Synology NAS units running DSM. Names are \
-<object>_<verb>, grouped by area: session_*, nas_list, file_*, folder_create, \
-share_*, download_*, system_*/disk_*/volume_*/health_summary, update_status, \
+<object>_<verb>, grouped by area: session_*, nas_list, file_*, folder_*, \
+archive_*, share_*, share_link_*, download_*, system_*/disk_*/volume_*/health_summary, update_status, \
 security_posture, iscsi_*, container_*, nfs_*, reverse_proxy_*, user_*, group_*.
 
 Targeting: every NAS tool takes an optional `nas_name` (a key from settings.json; \
@@ -334,7 +334,7 @@ class SynologyMCPServer:
     # if a future edit softens the classification, since overwrite/password can
     # still make one call destructive.
     _CONFIRM_SUFFIX_TOOLS = frozenset(
-        {"file_create", "file_copy", "file_move", "user_update"}
+        {"file_create", "file_copy", "file_move", "archive_extract", "user_update"}
     )
     # Class defaults so an instance built via __new__ (tests) still registers;
     # __init__ overrides these. Every counter _register_all_tools touches needs
@@ -841,10 +841,19 @@ class SynologyMCPServer:
             content = str(arguments["content"])
             details["content_bytes"] = len(content.encode())
             details["content_sha256"] = hashlib.sha256(content.encode()).hexdigest()
+        if name == "share_link_create":
+            consequence = (
+                "Anyone who has the link can download these files"
+                + (" without a password." if not arguments.get("password") else ".")
+            )
+        else:
+            consequence = (
+                "This may overwrite or permanently delete data. Trash availability "
+                "is not guaranteed."
+            )
         return (
             f"Approve {name} with {json.dumps(redact(details), ensure_ascii=False)}? "
-            "This may overwrite or permanently delete data. Trash availability "
-            "is not guaranteed."
+            f"{consequence}"
         )
 
     def _confirmation_error(self, name: str, message: str) -> ToolFailureError:
@@ -981,8 +990,7 @@ class SynologyMCPServer:
             self._record_audit(name, arguments, "unknown_tool", Risk.DESTRUCTIVE, None)
             raise tool_failure(
                 "unknown_tool",
-                f"Unknown tool: {name}. Tool names changed after 1.10.0 (list_directory "
-                "is now file_list); call tools/list for the current names.",
+                f"Unknown tool: {name}. Call tools/list for the available tools.",
             )
         if name in self._STRICT_ARG_TOOLS:
             refusal = self._reject_undeclared_arguments(name, arguments)
@@ -1489,13 +1497,18 @@ class SynologyMCPServer:
         return [types.TextContent(type="text", text=json.dumps(shares, indent=2))]
 
     async def _handle_list_directory(self, arguments: dict) -> ToolOutput:
-        """Handle listing directory contents."""
-        path = arguments["path"]
-
+        """One page of a folder listing, with DSM's total."""
         _, filestation = await self._filestation_for(arguments)
-        files = await asyncio.to_thread(filestation.list_directory, path)
-
-        return [types.TextContent(type="text", text=json.dumps(files, indent=2))]
+        return await asyncio.to_thread(
+            filestation.list_directory_page,
+            arguments["path"],
+            arguments.get("offset", 0),
+            arguments.get("limit", 0),
+            arguments.get("sort_by"),
+            arguments.get("sort_direction"),
+            arguments.get("pattern"),
+            arguments.get("filetype"),
+        )
 
     async def _handle_get_file_info(self, arguments: dict) -> ToolOutput:
         """Handle getting file information."""
@@ -1537,6 +1550,101 @@ class SynologyMCPServer:
             text=content,
         )
 
+    async def _handle_folder_size(self, arguments: dict) -> ToolOutput:
+        """Total size and counts under one or more paths."""
+        _, filestation = await self._filestation_for(arguments)
+        return await asyncio.to_thread(filestation.folder_size, arguments["paths"])
+
+    async def _handle_file_md5(self, arguments: dict) -> ToolOutput:
+        """MD5 of one file, computed on the NAS."""
+        _, filestation = await self._filestation_for(arguments)
+        return await asyncio.to_thread(filestation.file_md5, arguments["path"])
+
+    async def _handle_file_thumbnail(self, arguments: dict) -> ToolOutput:
+        """A thumbnail as image content, with its metadata as the result object."""
+        _, filestation = await self._filestation_for(arguments)
+        thumb = await asyncio.to_thread(
+            filestation.thumbnail, arguments["path"], arguments.get("size", "medium")
+        )
+        meta = {"success": True, "path": thumb["path"], "size": thumb["size"], "mime_type": thumb["mime_type"]}
+        return [
+            types.TextContent(type="text", text=json.dumps(meta)),
+            types.ImageContent(type="image", data=thumb["data"], mime_type=thumb["mime_type"]),
+        ]
+
+    async def _handle_archive_list(self, arguments: dict) -> ToolOutput:
+        """Entries inside an archive."""
+        _, filestation = await self._filestation_for(arguments)
+        return await asyncio.to_thread(
+            filestation.archive_list,
+            arguments["path"],
+            arguments.get("offset", 0),
+            arguments.get("limit", -1),
+        )
+
+    async def _handle_archive_extract(self, arguments: dict) -> ToolOutput:
+        """Extract an archive into an admitted destination folder."""
+        base_url = await self._base_url_for(arguments)
+        dest = self._admit_write_args("archive_extract", arguments, base_url)["dest_folder_path"]
+        _, filestation = await self._filestation_for(arguments, base_url)
+        return await asyncio.to_thread(
+            filestation.archive_extract,
+            arguments["file_path"],
+            dest,
+            arguments.get("overwrite", False),
+            arguments.get("keep_dir", True),
+            arguments.get("create_subfolder", False),
+            arguments.get("password"),
+        )
+
+    async def _handle_archive_compress(self, arguments: dict) -> ToolOutput:
+        """Compress into a new archive at an admitted destination."""
+        base_url = await self._base_url_for(arguments)
+        dest = self._admit_write_args("archive_compress", arguments, base_url)["dest_file_path"]
+        _, filestation = await self._filestation_for(arguments, base_url)
+        return await asyncio.to_thread(
+            filestation.archive_compress,
+            arguments["paths"],
+            dest,
+            arguments.get("format", "zip"),
+            arguments.get("level", "moderate"),
+            arguments.get("password"),
+        )
+
+    async def _handle_share_link_list(self, arguments: dict) -> ToolOutput:
+        """Sharing links of the MCP account."""
+        _, filestation = await self._filestation_for(arguments)
+        return await asyncio.to_thread(
+            filestation.share_link_list, arguments.get("offset", 0), arguments.get("limit", 0)
+        )
+
+    async def _handle_share_link_create(self, arguments: dict) -> ToolOutput:
+        """Create sharing links; a partial failure is reported as a failure."""
+        _, filestation = await self._filestation_for(arguments)
+        result = await asyncio.to_thread(
+            filestation.share_link_create,
+            arguments["paths"],
+            arguments.get("password"),
+            arguments.get("date_expired"),
+            arguments.get("date_available"),
+        )
+        if not result["success"]:
+            raise ToolFailureError(
+                {
+                    **result,
+                    "error": {
+                        "code": "share_link_partial_failure",
+                        "message": "DSM refused some links; see `failed` (created ones are in `items`)",
+                    },
+                }
+            )
+        return result
+
+    async def _handle_share_link_delete(self, arguments: dict) -> ToolOutput:
+        """Delete sharing links by id."""
+        _, filestation = await self._filestation_for(arguments)
+        return await asyncio.to_thread(filestation.share_link_delete, arguments["ids"])
+
     async def _handle_rename_file(self, arguments: dict) -> ToolOutput:
         """Handle renaming a file or directory."""
         new_name = arguments["new_name"]
@@ -1546,9 +1654,7 @@ class SynologyMCPServer:
         _, filestation = await self._filestation_for(arguments, base_url)
         result = await asyncio.to_thread(filestation.rename_file, path, new_name)
 
-        return [
-            types.TextContent(type="text", text=f"Rename result: {json.dumps(result, indent=2)}")
-        ]
+        return result
 
     async def _handle_move_file(self, arguments: dict) -> ToolOutput:
         """Handle moving a file or directory."""
@@ -1563,7 +1669,7 @@ class SynologyMCPServer:
             filestation.move_file, source_path, destination_path, overwrite
         )
 
-        return [types.TextContent(type="text", text=f"Move result: {json.dumps(result, indent=2)}")]
+        return result
 
     async def _handle_copy_file(self, arguments: dict) -> ToolOutput:
         """Handle a verified, server-side copy of one regular file."""
@@ -1579,7 +1685,7 @@ class SynologyMCPServer:
             filestation.copy_file, source_path, destination_folder, overwrite
         )
 
-        return [types.TextContent(type="text", text=f"Copy result: {json.dumps(result, indent=2)}")]
+        return result
 
     async def _handle_create_file(self, arguments: dict) -> ToolOutput:
         """Handle creating a new file with specified content on the Synology NAS."""

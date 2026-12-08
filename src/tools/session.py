@@ -26,7 +26,7 @@ TOOLS = (
 )
 
 # Registered only when auto-login is off or no stored credentials exist.
-# Kept outside TOOLS so the unconditional catalog stays 106 entries.
+# Kept outside TOOLS so the unconditional catalog stays 115 entries.
 LOGIN_TOOL = ToolSpec(
     name="session_login",
     title="Log In to NAS",
