@@ -43,6 +43,9 @@ This release redesigns the tool API; there are no compatibility aliases.
     and reports `total` so large folders can be paged.
 
 ### Changed
+- **Project links point to [igorwojda/mcp-server-synology](https://github.com/igorwojda/mcp-server-synology)**:
+  package metadata, the server's `websiteUrl`, the clone command and the `ghcr.io` image name.
+  The README credits the original [atom2ueki/mcp-server-synology](https://github.com/atom2ueki/mcp-server-synology).
 - **Sharper tool descriptions** — 47 thin descriptions ("Start a container", "Delete a Docker
   image") now say what the tool affects, which sibling to use instead, and which tool produces
   its inputs.

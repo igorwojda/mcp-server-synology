@@ -52,10 +52,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/atom2ueki/mcp-server-synology"
-Repository = "https://github.com/atom2ueki/mcp-server-synology"
-Issues = "https://github.com/atom2ueki/mcp-server-synology/issues"
-Changelog = "https://github.com/atom2ueki/mcp-server-synology/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/igorwojda/mcp-server-synology"
+Repository = "https://github.com/igorwojda/mcp-server-synology"
+Issues = "https://github.com/igorwojda/mcp-server-synology/issues"
+Changelog = "https://github.com/igorwojda/mcp-server-synology/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = [

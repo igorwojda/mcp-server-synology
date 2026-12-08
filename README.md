@@ -43,7 +43,7 @@ Configuration lives outside the package, so it works the same as a source checko
 ### 1️⃣ Setup Environment
 ```bash
 # Clone repository
-git clone https://github.com/atom2ueki/mcp-server-synology.git
+git clone https://github.com/igorwojda/mcp-server-synology.git
 cd mcp-server-synology
 
 # Create environment file
@@ -102,7 +102,7 @@ docker-compose up -d
 docker-compose up -d --build
 ```
 
-Instead of building locally, you can pull the published image and use it in `docker-compose.yml` exactly as described for the HTTP compose file in [Pre-built image](#pre-built-image) below — replace `build: .` with `image: ghcr.io/atom2ueki/mcp-server-synology:latest` (or a pinned `X.Y.Z`).
+Instead of building locally, you can pull the published image and use it in `docker-compose.yml` exactly as described for the HTTP compose file in [Pre-built image](#pre-built-image) below — replace `build: .` with `image: ghcr.io/igorwojda/mcp-server-synology:latest` (or a pinned `X.Y.Z`).
 
 ### 4️⃣ Alternative: Local Python
 
@@ -273,10 +273,10 @@ You should see the server log `Starting Streamable HTTP MCP server on http://0.0
 Instead of building locally, you can pull the image published to GitHub Container Registry on every release (`linux/amd64` and `linux/arm64`, so it also runs on ARM-based NAS models):
 
 ```bash
-docker pull ghcr.io/atom2ueki/mcp-server-synology:latest   # or pin a release tag, e.g. :X.Y.Z
+docker pull ghcr.io/igorwojda/mcp-server-synology:latest   # or pin a release tag, e.g. :X.Y.Z
 ```
 
-Tags: `X.Y.Z` and `X.Y` per stable release, `latest` for the newest stable release (pre-releases only get their own version tag, never `latest`), and `edge` for manual builds from a branch. `1.9.0` is the first release with an image; earlier tags (up to `1.8.0`) have none, so build locally (above) or use `edge` for a manual build. To use it with `docker-compose.http.yml`, replace `build: .` with `image: ghcr.io/atom2ueki/mcp-server-synology:latest` (or a pinned `X.Y.Z`). Like the locally built image, it contains no credentials; pass them at run time as described above.
+Tags: `X.Y.Z` and `X.Y` per stable release, `latest` for the newest stable release (pre-releases only get their own version tag, never `latest`), and `edge` for manual builds from a branch. `1.9.0` is the first release with an image; earlier tags (up to `1.8.0`) have none, so build locally (above) or use `edge` for a manual build. To use it with `docker-compose.http.yml`, replace `build: .` with `image: ghcr.io/igorwojda/mcp-server-synology:latest` (or a pinned `X.Y.Z`). Like the locally built image, it contains no credentials; pass them at run time as described above.
 
 GHCR creates the package as **private** on first publish; the maintainer makes it public once (Packages → mcp-server-synology → Package settings → Change visibility). Until then, `docker pull` fails anonymously — you can still pull after `docker login ghcr.io` with a GitHub token that has `read:packages`.
 
@@ -1106,3 +1106,7 @@ mcp-server-synology/
 - **`ENABLE_XIAOZHI=true`** → `main.py` → `multiclient_bridge.py` → `mcp_server.py` (both clients)
 
 **Perfect for any workflow - from simple Claude/Cursor usage to advanced multi-client setups!** 🚀
+
+## 🙏 Credits
+
+This project is a fork of [atom2ueki/mcp-server-synology](https://github.com/atom2ueki/mcp-server-synology) by Tony Li, released under the [MIT License](LICENSE). Thanks to Tony and every contributor to the original repository.

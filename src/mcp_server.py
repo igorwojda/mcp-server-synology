@@ -320,7 +320,7 @@ class SynologyMCPServer:
             title="Synology NAS",
             description="Manage Synology DSM: files, downloads, health, storage, containers, users and security settings.",
             instructions=SERVER_INSTRUCTIONS,
-            website_url="https://github.com/atom2ueki/mcp-server-synology",
+            website_url="https://github.com/igorwojda/mcp-server-synology",
             on_list_tools=on_list_tools,
             on_call_tool=on_call_tool,
         )
