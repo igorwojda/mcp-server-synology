@@ -8,8 +8,9 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_container_list",
-        description="List Container Manager containers",
+        name="container_list",
+        title="List Containers",
+        description="List Container Manager containers. Inventory call: slow on NAS units with many containers, so prefer container_get for one known container.",
         schema={
             "type": "object",
             "properties": {
@@ -35,7 +36,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_health_summary",
+        name="container_health_summary",
+        title="Container Health Summary",
         description="Summarize container status, health, restart counts, and images",
         schema={
             "type": "object",
@@ -56,7 +58,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_disk_usage",
+        name="container_disk_usage",
+        title="Docker Disk Usage",
         description="Show Docker disk usage without changing anything",
         schema={
             "type": "object",
@@ -77,8 +80,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_get",
-        description="Get detailed information about a specific container",
+        name="container_get",
+        title="Get Container",
+        description="Get one container's configuration and state by name. Environment variable values are dropped; only their names (`env_keys`) are returned.",
         schema={
             "type": "object",
             "properties": {
@@ -99,8 +103,10 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_start",
-        description="Start a container",
+        name="container_start",
+        title="Start Container",
+        idempotent=True,
+        description="Start a stopped container by name (names come from container_list).",
         schema={
             "type": "object",
             "properties": {
@@ -121,8 +127,10 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_container_stop",
-        description="Stop a running container",
+        name="container_stop",
+        title="Stop Container",
+        idempotent=True,
+        description="Stop a running container by name. Services it provides go offline until it is started again.",
         schema={
             "type": "object",
             "properties": {
@@ -143,8 +151,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_restart",
-        description="Restart a container",
+        name="container_restart",
+        title="Restart Container",
+        description="Restart a container by name (stop, then start). Its services drop briefly.",
         schema={
             "type": "object",
             "properties": {
@@ -165,8 +174,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_delete",
-        description="Delete a container",
+        name="container_delete",
+        title="Delete Container",
+        description="Permanently delete a container by name. Its image is kept; recreate the container from the image or its Compose project.",
         schema={
             "type": "object",
             "properties": {
@@ -187,8 +197,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_logs",
-        description="Get logs from a container",
+        name="container_logs",
+        title="Container Logs",
+        description="Read a container's log lines, paginated with offset/limit.",
         schema={
             "type": "object",
             "properties": {
@@ -223,8 +234,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_resource",
-        description="Get resource usage for a container",
+        name="container_resource",
+        title="Container Resource Usage",
+        description="Get a container's current CPU, memory and network usage.",
         schema={
             "type": "object",
             "properties": {
@@ -245,8 +257,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_project_list",
-        description="List Docker Compose projects",
+        name="container_project_list",
+        title="List Compose Projects",
+        description="List Container Manager Compose projects. Project names feed the other synology_container_project_* tools.",
         schema={
             "type": "object",
             "properties": {
@@ -266,7 +279,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_project_get",
+        name="container_project_get",
+        title="Get Compose Project",
         description="Get Docker Compose project details with Compose, environment, and secret fields omitted",
         schema={
             "type": "object",
@@ -288,7 +302,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_project_create",
+        name="container_project_create",
+        title="Create Compose Project",
         description="Create and save a Docker Compose project definition; run project_build to materialize it",
         schema={
             "type": "object",
@@ -331,8 +346,10 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_project_update",
-        description="Update a Docker Compose project",
+        name="container_project_update",
+        title="Update Compose Project",
+        idempotent=True,
+        description="Replace a Compose project's YAML. Run container_project_build afterwards to apply it to the running containers.",
         schema={
             "type": "object",
             "properties": {
@@ -354,8 +371,10 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_project_start",
-        description="Start Docker Compose project services",
+        name="container_project_start",
+        title="Start Compose Project",
+        idempotent=True,
+        description="Start every service of a Compose project.",
         schema={
             "type": "object",
             "properties": {
@@ -376,8 +395,10 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_container_project_stop",
-        description="Stop Docker Compose project services",
+        name="container_project_stop",
+        title="Stop Compose Project",
+        idempotent=True,
+        description="Stop every service of a Compose project. Its services go offline until started again.",
         schema={
             "type": "object",
             "properties": {
@@ -398,8 +419,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_project_restart",
-        description="Restart Docker Compose project services",
+        name="container_project_restart",
+        title="Restart Compose Project",
+        description="Restart every service of a Compose project. Its services drop briefly.",
         schema={
             "type": "object",
             "properties": {
@@ -420,7 +442,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_project_build",
+        name="container_project_build",
+        title="Build Compose Project",
         description="Materialize or rebuild a saved Docker Compose project",
         schema={
             "type": "object",
@@ -442,8 +465,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_project_clean",
-        description="Clean Docker Compose project resources",
+        name="container_project_clean",
+        title="Clean Compose Project",
+        description="Run Container Manager's Clean action on a Compose project: removes the containers it built while keeping the saved project definition, so it can be built again.",
         schema={
             "type": "object",
             "properties": {
@@ -464,8 +488,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_project_delete",
-        description="Delete a Docker Compose project",
+        name="container_project_delete",
+        title="Delete Compose Project",
+        description="Delete a Compose project definition from Container Manager.",
         schema={
             "type": "object",
             "properties": {
@@ -486,8 +511,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_image_list",
-        description="List Docker images",
+        name="container_image_list",
+        title="List Docker Images",
+        description="List Docker images on the NAS. Inventory call: slow on NAS units with many containers.",
         schema={
             "type": "object",
             "properties": {
@@ -499,6 +525,11 @@ TOOLS = (
                     "type": "string",
                     "description": "Synology NAS base URL (alternative to nas_name)",
                 },
+                "offset": {"type": "integer", "description": "Pagination offset (default: 0)"},
+                "limit": {
+                    "type": "integer",
+                    "description": "Max images to return (default: -1 for all)",
+                },
             },
             "required": [],
         },
@@ -507,8 +538,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_image_get",
-        description="Get details of a specific Docker image",
+        name="container_image_get",
+        title="Get Docker Image",
+        description="Get one Docker image's details by repository and tag.",
         schema={
             "type": "object",
             "properties": {
@@ -530,8 +562,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_image_delete",
-        description="Delete a Docker image",
+        name="container_image_delete",
+        title="Delete Docker Image",
+        description="Delete a Docker image by repository and tag.",
         schema={
             "type": "object",
             "properties": {
@@ -553,7 +586,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_image_prune_preview",
+        name="container_image_prune_preview",
+        title="Preview Image Prune",
         description="Preview unused Docker images without deleting anything",
         schema={
             "type": "object",
@@ -574,7 +608,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_image_prune",
+        name="container_image_prune",
+        title="Prune Unused Images",
         description="Remove Docker images unused by any container; preserves containers, networks, and build cache",
         schema={
             "type": "object",
@@ -595,8 +630,11 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_container_image_pull",
-        description="Pull a Docker image from a registry",
+        name="container_image_pull",
+        title="Pull Docker Image",
+        idempotent=True,
+        open_world=True,
+        description="Pull a Docker image from a configured registry onto the NAS. Starts the pull and returns; check the result with container_image_list.",
         schema={
             "type": "object",
             "properties": {
@@ -621,8 +659,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_container_registry_list",
-        description="List configured Docker registries",
+        name="container_registry_list",
+        title="List Docker Registries",
+        description="List the Docker registries Container Manager is configured to use.",
         schema={
             "type": "object",
             "properties": {
@@ -642,8 +681,10 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_registry_search",
-        description="Search for images in a Docker registry",
+        name="container_registry_search",
+        title="Search Docker Registry",
+        open_world=True,
+        description="Search the configured Docker registry for images by name.",
         schema={
             "type": "object",
             "properties": {
@@ -666,8 +707,10 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_registry_tags",
-        description="List tags for a repository in a Docker registry",
+        name="container_registry_tags",
+        title="List Registry Image Tags",
+        open_world=True,
+        description="List the tags a repository has in the configured Docker registry, to pick one for container_image_pull.",
         schema={
             "type": "object",
             "properties": {
@@ -683,7 +726,8 @@ TOOLS = (
                     "type": "string",
                     "description": "Image repository name (e.g. 'nginx')",
                 },
-                "tag": {"type": "string", "description": "Image tag (default: latest)"},
+                "offset": {"type": "integer", "description": "Pagination offset (default: 0)"},
+                "limit": {"type": "integer", "description": "Max tags to return (default: 50)"},
             },
             "required": ["repository"],
         },
@@ -692,34 +736,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_registry_download",
-        description="Download a Docker image from a registry",
-        schema={
-            "type": "object",
-            "properties": {
-                "nas_name": {
-                    "type": "string",
-                    "description": "NAS identifier from settings.json (e.g. 'nas1', 'nas2')",
-                },
-                "base_url": {
-                    "type": "string",
-                    "description": "Synology NAS base URL (alternative to nas_name)",
-                },
-                "repository": {
-                    "type": "string",
-                    "description": "Image repository name (e.g. 'nginx')",
-                },
-                "tag": {"type": "string", "description": "Image tag (default: latest)"},
-            },
-            "required": ["repository"],
-        },
-        handler="_handle_container_call",
-        handler_kwargs={"method_name": "registry_download"},
-        annotations=ADDITIVE,
-    ),
-    ToolSpec(
-        name="synology_container_network_list",
-        description="List Docker networks",
+        name="container_network_list",
+        title="List Docker Networks",
+        description="List Docker networks on the NAS.",
         schema={
             "type": "object",
             "properties": {
@@ -739,8 +758,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_network_get",
-        description="Get details of a Docker network",
+        name="container_network_get",
+        title="Get Docker Network",
+        description="Get one Docker network's configuration by name.",
         schema={
             "type": "object",
             "properties": {
@@ -761,8 +781,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_container_network_create",
-        description="Create a Docker network",
+        name="container_network_create",
+        title="Create Docker Network",
+        description="Create a Docker network (bridge by default) with an optional subnet, gateway and IP range.",
         schema={
             "type": "object",
             "properties": {
@@ -788,8 +809,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_container_network_delete",
-        description="Delete a Docker network",
+        name="container_network_delete",
+        title="Delete Docker Network",
+        description="Delete a Docker network by name.",
         schema={
             "type": "object",
             "properties": {

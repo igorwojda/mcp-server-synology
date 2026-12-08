@@ -349,7 +349,7 @@ class SynologySecurity:
         }
         written = self._post("SYNO.Core.Terminal", "set", 3, params)
         if not written.get("success"):
-            return {**_write_failed("SYNO.Core.Terminal/set", written, "Re-read it with synology_security_posture before retrying."), "before": self._shape_terminal(current)}
+            return {**_write_failed("SYNO.Core.Terminal/set", written, "Re-read it with security_posture before retrying."), "before": self._shape_terminal(current)}
         after = self._terminal()
         if not after.get("success"):
             # DSM confirmed the write; only the read-back failed. Report it
@@ -360,7 +360,7 @@ class SynologySecurity:
                 "verified": False,
                 "before": self._shape_terminal(current),
                 "after": None,
-                "note": "DSM accepted the change but the read-back failed. Re-read with synology_security_posture.",
+                "note": "DSM accepted the change but the read-back failed. Re-read with security_posture.",
                 "read_back_error": after.get("error"),
             }
         shaped = self._shape_terminal(_data(after))
@@ -409,7 +409,7 @@ class SynologySecurity:
         # The lockout guard fires only on an actual enable transition: an
         # omitted enable keeps the current value, so a knobs-only change on a
         # NAS that is already enabled (possibly with an emptied allow list,
-        # which synology_autoblock_allow_remove can produce) must still go
+        # which autoblock_allow_remove can produce) must still go
         # through -- the tool's contract is "only the requested change".
         if params["enable"] is True and current.get("enable") is not True:
             allow = self._allow_list()
@@ -420,14 +420,14 @@ class SynologySecurity:
                     **_refused(
                         "empty_allow_list",
                         "Refusing to enable auto-block with an empty allow list: add this "
-                        "server's address (and the LAN) with synology_autoblock_allow_add first, "
+                        "server's address (and the LAN) with autoblock_allow_add first, "
                         "so the account this server signs in as cannot be blocked.",
                     ),
                     "before": self._shape_auto_block(current),
                 }
         written = self._post("SYNO.Core.Security.AutoBlock", "set", 1, params)
         if not written.get("success"):
-            return {**_write_failed("SYNO.Core.Security.AutoBlock/set", written, "Re-read it with synology_security_posture before retrying."), "before": self._shape_auto_block(current)}
+            return {**_write_failed("SYNO.Core.Security.AutoBlock/set", written, "Re-read it with security_posture before retrying."), "before": self._shape_auto_block(current)}
         after = self._auto_block()
         if not after.get("success"):
             # DSM confirmed the write; only the read-back failed (see
@@ -437,7 +437,7 @@ class SynologySecurity:
                 "verified": False,
                 "before": self._shape_auto_block(current),
                 "after": None,
-                "note": "DSM accepted the change but the read-back failed. Re-read with synology_security_posture.",
+                "note": "DSM accepted the change but the read-back failed. Re-read with security_posture.",
                 "read_back_error": after.get("error"),
             }
         got = _data(after)
@@ -464,7 +464,7 @@ class SynologySecurity:
                 return _refused(
                     "not_in_allow_list",
                     "Not in the current allow list; name entries exactly as "
-                    f"synology_security_posture lists them: {', '.join(unknown)}",
+                    f"security_posture lists them: {', '.join(unknown)}",
                 )
         params: Dict[str, Any] = {"type": "allow", "ip": list(entries)}
         if method == "create":
@@ -472,7 +472,7 @@ class SynologySecurity:
         written = self._post("SYNO.Core.Security.AutoBlock.Rules", method, 1, params)
         before_entries = _data(before).get("entries")
         if not written.get("success"):
-            return {**_write_failed(f"SYNO.Core.Security.AutoBlock.Rules/{method}", written, "Re-read it with synology_security_posture before retrying."), "before": before_entries}
+            return {**_write_failed(f"SYNO.Core.Security.AutoBlock.Rules/{method}", written, "Re-read it with security_posture before retrying."), "before": before_entries}
         after = self._allow_list()
         if not after.get("success"):
             # DSM confirmed the write; only the read-back failed (see
@@ -482,7 +482,7 @@ class SynologySecurity:
                 "verified": False,
                 "before": before_entries,
                 "after": None,
-                "note": "DSM accepted the change but the read-back failed. Re-read with synology_security_posture.",
+                "note": "DSM accepted the change but the read-back failed. Re-read with security_posture.",
                 "read_back_error": after.get("error"),
             }
         after_entries = _data(after).get("entries") or []
@@ -534,7 +534,7 @@ class SynologySecurity:
                 params[name] = int(params[name])
         written = self._post("SYNO.Core.Web.DSM", "set", 2, params)
         if not written.get("success"):
-            return {**_write_failed("SYNO.Core.Web.DSM/set", written, "Re-read it with synology_security_posture before retrying."), "before": self._shape_web_dsm(current)}
+            return {**_write_failed("SYNO.Core.Web.DSM/set", written, "Re-read it with security_posture before retrying."), "before": self._shape_web_dsm(current)}
         after = self._web_dsm()
         if not after.get("success"):
             # The Login Portal waits for DSM's web server to restart after
@@ -545,7 +545,7 @@ class SynologySecurity:
                 "verified": False,
                 "before": self._shape_web_dsm(current),
                 "after": None,
-                "note": "DSM accepted the change but the read-back failed. Re-read with synology_security_posture.",
+                "note": "DSM accepted the change but the read-back failed. Re-read with security_posture.",
                 "read_back_error": after.get("error"),
             }
         shaped = self._shape_web_dsm(_data(after))

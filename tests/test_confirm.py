@@ -39,7 +39,7 @@ class TestBinding:
         t = tokens()
         token = t.issue("delete", {"path": "/media/x"})
         with pytest.raises(ConfirmationError, match="does not match"):
-            t.verify(token, "synology_container_delete", {"path": "/media/x"})
+            t.verify(token, "container_delete", {"path": "/media/x"})
 
     def test_argument_order_is_irrelevant(self):
         assert canonical_args({"b": 2, "a": 1}) == canonical_args({"a": 1, "b": 2})

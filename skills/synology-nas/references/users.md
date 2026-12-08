@@ -4,17 +4,17 @@
 
 | Tool | Purpose |
 |------|---------|
-| `synology_list_users` | List all DSM users |
-| `synology_get_user` | Get one user's details |
-| `synology_create_user` | Create a new user |
-| `synology_set_user` | Update an existing user |
-| `synology_delete_user` | Delete a user |
-| `synology_list_groups` | List all groups |
-| `synology_list_group_members` | Members of a specific group |
-| `synology_add_user_to_group` | Add a user to a group |
-| `synology_remove_user_from_group` | Remove a user from a group |
-| `synology_get_user_permissions` | Get a user's share-level permissions |
-| `synology_set_user_permissions` | Set a user's share-level permissions |
+| `user_list` | List all DSM users |
+| `user_get` | Get one user's details |
+| `user_create` | Create a new user |
+| `user_update` | Update an existing user |
+| `user_delete` | Delete a user |
+| `group_list` | List all groups |
+| `group_member_list` | Members of a specific group |
+| `group_member_add` | Add a user to a group |
+| `group_member_remove` | Remove a user from a group |
+| `user_share_permission_get` | Get a user's share-level permissions |
+| `user_share_permission_set` | Set a user's share-level permissions |
 
 All accept `nas_name` / `base_url`.
 
@@ -24,16 +24,16 @@ The tools are **inconsistent** about what the user-identifier parameter is calle
 
 | Tool | Identifier param |
 |------|------------------|
-| `synology_get_user` | `name` |
-| `synology_create_user` | `name` |
-| `synology_set_user` | `name` (plus `new_name` to rename) |
-| `synology_delete_user` | `name` |
-| `synology_get_user_permissions` | `name` |
-| `synology_set_user_permissions` | `name` |
-| `synology_add_user_to_group` | **`username`** |
-| `synology_remove_user_from_group` | **`username`** |
+| `user_get` | `name` |
+| `user_create` | `name` |
+| `user_update` | `name` (plus `new_name` to rename) |
+| `user_delete` | `name` |
+| `user_share_permission_get` | `name` |
+| `user_share_permission_set` | `name` |
+| `group_member_add` | **`username`** |
+| `group_member_remove` | **`username`** |
 
-The two group-membership tools are the exception — they take `username`, everything else takes `name`. `synology_list_group_members` takes `group` (not `group_name`).
+The two group-membership tools are the exception — they take `username`, everything else takes `name`. `group_member_list` takes `group` (not `group_name`).
 
 ## When to use this domain
 
@@ -49,29 +49,29 @@ Don't read 105 into every failed write, though — DSM returns distinct codes fo
 
 | Call | Condition | Code |
 |------|-----------|------|
-| `synology_delete_user` | username doesn't exist | `3101` |
-| `synology_get_user` | username doesn't exist | `3106` |
+| `user_delete` | username doesn't exist | `3101` |
+| `user_get` | username doesn't exist | `3106` |
 
 Both mean "no such user" — the argument is wrong, not the privileges. Read the code that actually came back before concluding anything: 105 is a privilege verdict, `3101` and `3106` are not.
 
-Don't generalize in either direction from a single session. Mutating `SYNO.Core.User` calls have been observed returning 105 on this DSM version with an admin-group account, and later re-testing over the same MCP process, same account, could not reproduce it — `create` and `delete` both succeeded. The trigger for the earlier refusals isn't understood. So report a 105 and stop, as above, but don't assume from one clean run that writes can never be refused.
+Don't generalize in either direction from a single session. Mutating `SYNO.Core.User` calls have been observed returning 105 on this DSM version with an admin-group account, and later re-testing over the same MCP process, same account, could not reproduce it — `create` and `file_delete` both succeeded. The trigger for the earlier refusals isn't understood. So report a 105 and stop, as above, but don't assume from one clean run that writes can never be refused.
 
 ## Read before write
 
-- Before `synology_set_user`: call `synology_get_user` to see the current settings, so updates merge cleanly instead of overwriting fields unintentionally.
-- Before `synology_add_user_to_group` / `synology_remove_user_from_group`: `synology_list_group_members` to confirm the current state.
-- Before `synology_set_user_permissions`: `synology_get_user_permissions` to see what's already granted.
+- Before `user_update`: call `user_get` to see the current settings, so updates merge cleanly instead of overwriting fields unintentionally.
+- Before `group_member_add` / `group_member_remove`: `group_member_list` to confirm the current state.
+- Before `user_share_permission_set`: `user_share_permission_get` to see what's already granted.
 
 DSM's user model is additive (group membership grants permissions, plus per-user overrides). Reading first prevents accidental privilege escalation/demotion.
 
 ### Group writes are verified, not just queued
 
-`synology_add_user_to_group` / `synology_remove_user_from_group` submit an async DSM batch task and then poll the group listing to confirm the change landed. The response carries a `verified` boolean:
+`group_member_add` / `group_member_remove` submit an async DSM batch task and then poll the group listing to confirm the change landed. The response carries a `verified` boolean:
 
 - `verified: true` — the membership change is visible in the group listing; it applied.
-- `verified: false` with a `warning` and `unverified_groups` — the change was **not confirmed**. That can mean DSM hasn't applied the batch task yet (it can land after the polling window), the group listing was unreadable, or the task was refused — the response can't tell these apart. Treat `success: true` as **queued, not applied**, and re-check with `synology_list_group_members` before telling the user anything succeeded. Don't blind-retry; re-check first and investigate (DSM's task log) if the change stays absent.
+- `verified: false` with a `warning` and `unverified_groups` — the change was **not confirmed**. That can mean DSM hasn't applied the batch task yet (it can land after the polling window), the group listing was unreadable, or the task was refused — the response can't tell these apart. Treat `success: true` as **queued, not applied**, and re-check with `group_member_list` before telling the user anything succeeded. Don't blind-retry; re-check first and investigate (DSM's task log) if the change stays absent.
 
-### `synology_list_group_members` lists DSM users only
+### `group_member_list` lists DSM users only
 
 The underlying `SYNO.Core.Group.Member` endpoint enumerates DSM user accounts, nothing else. Non-user members — service accounts like `Virtualization` that appear in the group's `/etc/group` line — are **omitted**. If you need an authoritative answer to "who is in this privileged group" (e.g. `administrators`), say so and suggest checking `/etc/group` over SSH; the tool's listing under-reports by design.
 
@@ -79,7 +79,7 @@ The underlying `SYNO.Core.Group.Member` endpoint enumerates DSM user accounts, n
 
 ### Creating a new user
 
-`synology_create_user` requires `name` and `password`. The complete set of accepted fields:
+`user_create` requires `name` and `password`. The complete set of accepted fields:
 
 - `name` — username (required).
 - `password` — required.
@@ -89,13 +89,13 @@ The underlying `SYNO.Core.Group.Member` endpoint enumerates DSM user accounts, n
 - `passwd_never_expire` — boolean, default `true`. (Note the abbreviated `passwd`, not `password`.)
 - `nas_name` / `base_url`.
 
-**There is no `groups` parameter on `synology_create_user`.** Group membership is a separate call — create the user first, then `synology_add_user_to_group(username=..., groups=[...])`. Putting someone in `administrators` is a meaningful trust decision — confirm before doing it.
+**There is no `groups` parameter on `user_create`.** Group membership is a separate call — create the user first, then `group_member_add(username=..., groups=[...])`. Putting someone in `administrators` is a meaningful trust decision — confirm before doing it.
 
-To disable an account, use `synology_set_user(name=..., expired="now")`; `"normal"` re-enables it. `expired` is an enum on `set_user`, not a date, and it does not exist on `create_user`.
+To disable an account, use `user_update(name=..., expired="now")`; `"normal"` re-enables it. `expired` is an enum on `set_user`, not a date, and it does not exist on `create_user`.
 
 ### Setting share permissions
 
-`synology_set_user_permissions(name=..., permissions=[...])` controls per-share access. Each permission entry is:
+`user_share_permission_set(name=..., permissions=[...])` controls per-share access. Each permission entry is:
 
 ```json
 {
@@ -117,12 +117,12 @@ Pass an array of entries; not-mentioned shares retain their existing permission.
 
 ### Deleting users
 
-`synology_delete_user` is permanent. The user's home directory may or may not be removed depending on DSM's "preserve home" setting. Ask the user whether they want home-folder cleanup as a separate step (using `delete` against `/homes/<user>`).
+`user_delete` is permanent. The user's home directory may or may not be removed depending on DSM's "preserve home" setting. Ask the user whether they want home-folder cleanup as a separate step (using `file_delete` against `/homes/<user>`).
 
 ## Gotchas
 
 - **Built-in users**: `admin`, `guest`, and any DSM-built-in accounts behave specially. Don't try to delete `admin` (DSM may refuse). Don't change `guest`'s group memberships unless the user knows what they're doing.
-- **Password requirements**: DSM enforces minimum length and complexity. If `synology_create_user` fails with a password error, surface DSM's specific requirements rather than retrying with a slightly different password.
+- **Password requirements**: DSM enforces minimum length and complexity. If `user_create` fails with a password error, surface DSM's specific requirements rather than retrying with a slightly different password.
 - **Group changes don't always take effect immediately for active sessions** — a user logged in when added to a group may need to log out and back in to see new permissions on shares.
 - **Deleting a user doesn't revoke active sessions automatically.** If you're removing access urgently, also tell the user to invalidate sessions in DSM Control Panel → Security → Account → Online Users.
 - **Quota** is a separate feature managed via shared-folder quota or volume quota — not directly exposed in user-management tools here.
@@ -132,16 +132,16 @@ Pass an array of entries; not-mentioned shares retain their existing permission.
 ### "Create a user 'photographer' with read-only access to Photos"
 
 ```
-synology_create_user(
+user_create(
   name="photographer",
   password="<strong-pass>",
   description="Read-only photo access",
 )
-synology_add_user_to_group(              # groups are a separate call
+group_member_add(              # groups are a separate call
   username="photographer",
   groups=["users"],
 )
-synology_set_user_permissions(
+user_share_permission_set(
   name="photographer",
   permissions=[{"name": "Photos", "is_writable": false}]
 )
@@ -150,7 +150,7 @@ synology_set_user_permissions(
 ### "Who's in the administrators group?"
 
 ```
-synology_list_group_members(group="administrators")
+group_member_list(group="administrators")
 ```
 
 Remember the limitation above: this lists DSM users only. Service accounts in the group (like `Virtualization`) won't appear — for a privileged-group audit, cross-check `/etc/group` over SSH.
@@ -158,10 +158,10 @@ Remember the limitation above: this lists DSM users only. Service accounts in th
 ### "Remove user 'temp-contractor'"
 
 ```
-synology_get_user(name="temp-contractor")            # confirm it's the right one
-synology_delete_user(name="temp-contractor")         # permanent
+user_get(name="temp-contractor")            # confirm it's the right one
+user_delete(name="temp-contractor")         # permanent
 # optionally:
-delete(path="/homes/temp-contractor")                # cleanup home dir
+file_delete(path="/homes/temp-contractor")                # cleanup home dir
 ```
 
 Confirm both steps with the user before running.

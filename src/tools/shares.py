@@ -8,7 +8,8 @@ from tools._common import ADDITIVE, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_create_share",
+        name="share_create",
+        title="Create Shared Folder",
         description="Create a new shared folder on a Synology NAS volume",
         schema={
             "type": "object",

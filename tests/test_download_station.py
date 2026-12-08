@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.result_helpers import result_payload  # noqa: E402
+
 
 def test_list_tasks_accepts_dsm_singular_task_payload():
     """DSM 7.3.2 returns `task` and may use `task_id`/`filename`."""
@@ -196,7 +198,7 @@ async def test_create_task_handler_keeps_event_loop_responsive():
     station.create_task.assert_called_once_with(
         "https://example.com/audit.bin", "downloads", None, None
     )
-    assert result[0].text == "Create task result: {}"
+    assert result_payload(result) == {}
 
 
 def test_task_actions_json_encode_id_arrays_and_boolean():

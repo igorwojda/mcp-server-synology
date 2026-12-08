@@ -476,7 +476,7 @@ class TestUndeclaredArguments:
         server = self._server()
         with patch.object(server, "_get_iscsi") as get_iscsi:
             with pytest.raises(ToolFailureError) as raised:
-                asyncio.run(server._dispatch_tool("synology_target_create", arguments))
+                asyncio.run(server._dispatch_tool("iscsi_target_create", arguments))
         assert raised.value.payload["error"]["code"] == "unknown_argument"
         get_iscsi.assert_not_called()
 
@@ -487,7 +487,7 @@ class TestUndeclaredArguments:
             with pytest.raises(ToolFailureError) as raised:
                 asyncio.run(
                     server._dispatch_tool(
-                        "synology_lun_create",
+                        "iscsi_lun_create",
                         {"name": "n", "location": "/volume2", "size": 1, "lun_type": "THIN"},
                     )
                 )
@@ -496,7 +496,7 @@ class TestUndeclaredArguments:
 
     def test_the_message_lists_what_is_accepted(self):
         server = self._server()
-        refusal = server._reject_undeclared_arguments("synology_target_create", {"user": "u"})
+        refusal = server._reject_undeclared_arguments("iscsi_target_create", {"user": "u"})
         assert "chap_user" in refusal["error"]["message"]
         assert "chap_password" in refusal["error"]["message"]
 
@@ -504,7 +504,7 @@ class TestUndeclaredArguments:
         server = self._server()
         assert (
             server._reject_undeclared_arguments(
-                "synology_target_create",
+                "iscsi_target_create",
                 {"name": "t", "chap_user": "u", "chap_password": "p", "nas_name": "x"},
             )
             is None
@@ -513,7 +513,7 @@ class TestUndeclaredArguments:
     def test_protocol_meta_keys_are_not_refused(self):
         server = self._server()
         assert (
-            server._reject_undeclared_arguments("synology_target_create", {"_meta": {}}) is None
+            server._reject_undeclared_arguments("iscsi_target_create", {"_meta": {}}) is None
         )
 
     def test_every_new_tool_is_covered(self):
@@ -525,14 +525,14 @@ class TestUndeclaredArguments:
         from mcp_server import SynologyMCPServer
 
         expected = {
-            "synology_lun_create",
-            "synology_lun_delete",
-            "synology_target_list",
-            "synology_target_get",
-            "synology_target_create",
-            "synology_target_delete",
-            "synology_target_map_lun",
-            "synology_target_unmap_lun",
+            "iscsi_lun_create",
+            "iscsi_lun_delete",
+            "iscsi_target_list",
+            "iscsi_target_get",
+            "iscsi_target_create",
+            "iscsi_target_delete",
+            "iscsi_target_map_luns",
+            "iscsi_target_unmap_luns",
         }
         assert expected <= SynologyMCPServer._STRICT_ARG_TOOLS
 
@@ -1119,7 +1119,7 @@ class TestEveryIscsiHandlerResolvesOffLoop:
     where `iscsi = self._get_iscsi(base_url)` was the very next line.
     `_handle_lun_get` has `name = arguments["name"]` in between, so it was
     silently skipped -- and the edit reported the seven it changed, never the
-    one it missed. `synology_lun_get` therefore kept blocking the event loop on
+    one it missed. `iscsi_lun_get` therefore kept blocking the event loop on
     a lazy login, in a change whose whole subject was not doing that.
 
     So the scope here is DISCOVERED from the tool registry rather than listed.
@@ -1129,7 +1129,7 @@ class TestEveryIscsiHandlerResolvesOffLoop:
 
     #: Prefixes identifying the tools this module owns. Deliberately a prefix
     #: match on the REGISTRY, not a list of handler names.
-    ISCSI_TOOL_PREFIXES = ("synology_lun_", "synology_target_")
+    ISCSI_TOOL_PREFIXES = ("iscsi_lun_", "iscsi_target_")
 
     @staticmethod
     def _server():
@@ -1181,16 +1181,16 @@ class TestEveryIscsiHandlerResolvesOffLoop:
         handlers = self._iscsi_handlers()
         assert len(handlers) >= 10, f"only found {sorted(handlers)}"
         for expected in (
-            "synology_lun_list",
-            "synology_lun_get",
-            "synology_lun_create",
-            "synology_lun_delete",
-            "synology_target_list",
-            "synology_target_get",
-            "synology_target_create",
-            "synology_target_delete",
-            "synology_target_map_lun",
-            "synology_target_unmap_lun",
+            "iscsi_lun_list",
+            "iscsi_lun_get",
+            "iscsi_lun_create",
+            "iscsi_lun_delete",
+            "iscsi_target_list",
+            "iscsi_target_get",
+            "iscsi_target_create",
+            "iscsi_target_delete",
+            "iscsi_target_map_luns",
+            "iscsi_target_unmap_luns",
         ):
             assert expected in handlers, f"{expected} is not registered"
 

@@ -15,6 +15,17 @@ from dotenv import load_dotenv
 
 from paths import normalize_roots
 
+
+def _package_version() -> str:
+    """The installed distribution's version, so clients see the real release."""
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+
+        return version("mcp-server-synology")
+    except PackageNotFoundError:
+        # Running from a source checkout that was never installed.
+        return "0.0.0+source"
+
 # Setup logger
 logger = logging.getLogger("synology-mcp")
 
@@ -43,7 +54,7 @@ class SynologyConfig:
     def _load_env_settings(self):
         """Load non-sensitive settings from environment / .env."""
         self.server_name = os.getenv("MCP_SERVER_NAME", "synology-mcp-server")
-        self.server_version = os.getenv("MCP_SERVER_VERSION", "1.0.0")
+        self.server_version = os.getenv("MCP_SERVER_VERSION") or _package_version()
         self.default_session_timeout = int(os.getenv("SESSION_TIMEOUT", "3600"))
         self.auto_login = os.getenv("AUTO_LOGIN", "true").lower() == "true"
         self.verify_ssl = os.getenv("VERIFY_SSL", "false").lower() == "true"
@@ -254,7 +265,7 @@ class SynologyConfig:
                 # NULL DACL: no access control — anyone can read/write. Reject.
                 logger.warning(
                     f"{path} has a NULL DACL (no access control). "
-                    "Refusing to load. Restrict the file to your user; see README."
+                    "Refusing to load. Restrict the file to your user; see docs/configuration.md."
                 )
                 return False
 
@@ -330,7 +341,7 @@ class SynologyConfig:
                     logger.warning(
                         f"{path} DACL contains an ACE of unrecognised type "
                         f"({ace_type}); failing closed. "
-                        "Restrict the file to your user; see README."
+                        "Restrict the file to your user; see docs/configuration.md."
                     )
                     return False
 
@@ -348,7 +359,7 @@ class SynologyConfig:
                     logger.warning(
                         f"{path} DACL grants access to a principal outside the "
                         f"allowlist (SID={trustee_sid_str}, ace_type={ace_type}). "
-                        "Restrict the file to your user; see README."
+                        "Restrict the file to your user; see docs/configuration.md."
                     )
                     return False
 
@@ -698,13 +709,13 @@ class SynologyConfig:
         """Get connection config for a specific NAS (or the first/legacy one).
 
         Args:
-            nas_name: Key from secrets.json (e.g. 'nas1'). If None, returns
+            nas_name: Key from settings.json (e.g. 'nas1'). If None, returns
                       the first configured NAS or falls back to .env values.
         """
         if nas_name and nas_name in self.nas_configs:
             return self.nas_configs[nas_name]
 
-        # Return first available from secrets.json
+        # Return first available from settings.json
         if self.nas_configs:
             first = next(iter(self.nas_configs.values()))
             return first
@@ -789,7 +800,7 @@ class SynologyConfig:
         """Validate configuration and return list of errors."""
         errors = []
         if not self.has_synology_credentials():
-            errors.append("No Synology credentials found in secrets.json or .env")
+            errors.append("No Synology credentials found in settings.json or .env")
         if self.default_session_timeout < 60:
             errors.append("SESSION_TIMEOUT must be at least 60 seconds")
         return errors

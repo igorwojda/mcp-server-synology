@@ -1,4 +1,4 @@
-"""synology_login must not echo session credentials into the tool result.
+"""session_login must not echo session credentials into the tool result.
 
 A SID and a SynoToken are live credentials for the length of the session.
 The tool result goes into the MCP client's conversation transcript, which
@@ -6,9 +6,15 @@ outlives the session and travels wherever that transcript goes.
 """
 
 import asyncio
+import json
+
+import pytest
+
+from mcp_server import ToolFailureError
+from tests.result_helpers import result_payload, result_text
 
 # ---------------------------------------------------------------------------
-# synology_login must not echo session material back to the MCP client
+# session_login must not echo session material back to the MCP client
 # ---------------------------------------------------------------------------
 
 
@@ -30,7 +36,7 @@ def test_login_output_omits_sid_synotoken_and_full_response():
 
     A SID and a SynoToken are live credentials for the length of the session;
     writing them into a conversation history hands them to anyone who later
-    reads it. Only a truncated SID is reported, matching what synology_logout
+    reads it. Only a truncated SID is reported, matching what session_logout
     already does.
     """
     server = _login_server(
@@ -53,14 +59,14 @@ def test_login_output_omits_sid_synotoken_and_full_response():
             }
         )
     )
-    text = result[0].text
+    text = result_text(result)
 
     assert "SID_super_secret_value" not in text
     assert "SYNOTOKEN_secret" not in text
     assert "hunter2" not in text
     # Still useful: enough SID to correlate with the server log.
     assert "SID_super_" in text
-    assert "Successfully authenticated" in text
+    assert result_payload(result)["success"] is True
 
 
 def test_bootstrap_login_surfaces_the_new_device_token():
@@ -84,7 +90,7 @@ def test_bootstrap_login_surfaces_the_new_device_token():
         )
     )
 
-    assert "DID_trusted_device" in result[0].text
+    assert "DID_trusted_device" in result_text(result)
 
 
 def test_bootstrap_login_finds_the_token_under_the_v7_field_name():
@@ -108,7 +114,7 @@ def test_bootstrap_login_finds_the_token_under_the_v7_field_name():
         )
     )
 
-    assert "DEVICE_ID_v7" in result[0].text
+    assert "DEVICE_ID_v7" in result_text(result)
 
 
 def test_ordinary_login_does_not_print_the_device_token():
@@ -138,7 +144,7 @@ def test_ordinary_login_does_not_print_the_device_token():
         )
     )
 
-    assert "DEVICE_ID_should_not_appear" not in result[0].text
+    assert "DEVICE_ID_should_not_appear" not in result_text(result)
 
 
 def test_returning_trusted_device_login_does_not_reprint_the_token():
@@ -158,23 +164,24 @@ def test_returning_trusted_device_login_does_not_reprint_the_token():
         )
     )
 
-    assert "DEVICE_ID_known" not in result[0].text
+    assert "DEVICE_ID_known" not in result_text(result)
 
 
 def test_failed_login_reports_the_code_without_the_request_body():
     """A failure still has to be diagnosable: 400 and 403 want different actions."""
     server = _login_server({"success": False, "error": {"code": 403}})
 
-    result = asyncio.run(
-        server._handle_login(
-            {
-                "base_url": "https://nas.example.test:5001",
-                "username": "alice",
-                "password": "hunter2",
-            }
+    with pytest.raises(ToolFailureError) as failure:
+        asyncio.run(
+            server._handle_login(
+                {
+                    "base_url": "https://nas.example.test:5001",
+                    "username": "alice",
+                    "password": "hunter2",
+                }
+            )
         )
-    )
-    text = result[0].text
+    text = json.dumps(failure.value.payload)
 
     assert "403" in text
     assert "hunter2" not in text

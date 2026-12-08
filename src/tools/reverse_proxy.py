@@ -8,7 +8,8 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_reverse_proxy_list",
+        name="reverse_proxy_list",
+        title="List Reverse Proxy Entries",
         description="List Login Portal reverse proxy entries (Control Panel > Login Portal > Advanced > Reverse Proxy) with source, destination, HSTS, WebSocket, headers and access control profile",
         schema={
             "type": "object",
@@ -29,7 +30,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_reverse_proxy_get",
+        name="reverse_proxy_get",
+        title="Get Reverse Proxy Entry",
         description="Get one reverse proxy entry by UUID or by its description",
         schema={
             "type": "object",
@@ -44,7 +46,7 @@ TOOLS = (
                 },
                 "uuid_or_description": {
                     "type": "string",
-                    "description": "Entry UUID or description from synology_reverse_proxy_list",
+                    "description": "Entry UUID or description from reverse_proxy_list",
                 },
             },
             "required": ["uuid_or_description"],
@@ -53,7 +55,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_access_control_profile_list",
+        name="access_control_profile_list",
+        title="List Access Control Profiles",
         description="List Login Portal access control profiles that a reverse proxy entry can reference",
         schema={
             "type": "object",
@@ -74,7 +77,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_reverse_proxy_create",
+        name="reverse_proxy_create",
+        title="Create Reverse Proxy Entry",
         description="Create a reverse proxy entry. Takes effect immediately. Refused if the description is already in use.",
         schema={
             "type": "object",
@@ -146,7 +150,7 @@ TOOLS = (
                     "type": "string",
                     "description": "UUID of an access control profile "
                     "from "
-                    "synology_access_control_profile_list. "
+                    "access_control_profile_list. "
                     "On update, an empty string removes "
                     "the profile.",
                 },
@@ -176,7 +180,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_reverse_proxy_update",
+        name="reverse_proxy_update",
+        title="Update Reverse Proxy Entry",
+        idempotent=True,
         description="Change fields of an existing reverse proxy entry; fields not given keep their value. Takes effect immediately, so a wrong destination makes the site unreachable.",
         schema={
             "type": "object",
@@ -191,7 +197,7 @@ TOOLS = (
                 },
                 "uuid": {
                     "type": "string",
-                    "description": "Entry UUID from synology_reverse_proxy_list",
+                    "description": "Entry UUID from reverse_proxy_list",
                 },
                 "description": {
                     "type": "string",
@@ -252,7 +258,7 @@ TOOLS = (
                     "type": "string",
                     "description": "UUID of an access control profile "
                     "from "
-                    "synology_access_control_profile_list. "
+                    "access_control_profile_list. "
                     "On update, an empty string removes "
                     "the profile.",
                 },
@@ -277,7 +283,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_reverse_proxy_delete",
+        name="reverse_proxy_delete",
+        title="Delete Reverse Proxy Entry",
         description="DESTRUCTIVE. Delete a reverse proxy entry; the site it served stops answering. Requires confirm=true.",
         schema={
             "type": "object",
@@ -292,7 +299,7 @@ TOOLS = (
                 },
                 "uuid": {
                     "type": "string",
-                    "description": "Entry UUID from synology_reverse_proxy_list",
+                    "description": "Entry UUID from reverse_proxy_list",
                 },
                 "confirm": {
                     "type": "boolean",

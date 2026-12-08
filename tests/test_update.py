@@ -8,6 +8,7 @@ import pytest
 import requests
 
 from mcp_server import SynologyMCPServer, ToolFailureError
+from tests.result_helpers import result_payload  # noqa: E402
 from update.synology_security import SynologySecurity
 from update.synology_update import SynologyUpdate
 
@@ -222,7 +223,7 @@ def test_download_reports_a_failed_progress_read_after_starting():
     assert result["started"] is True
     assert result["step"] == "SYNO.Core.Upgrade.Server.Download/progress"
     assert result["error"]["code"] == 400
-    assert result["note"] == "The download is running; its progress could not be read. Poll synology_update_status."
+    assert result["note"] == "The download is running; its progress could not be read. Poll update_status."
 
 
 def test_download_refuses_when_no_update():
@@ -347,7 +348,7 @@ def test_update_start_without_an_answer_reports_an_unknown_outcome(routes, key, 
         result = call(upd())
     assert result["success"] is False
     assert result["outcome"] == "unknown"
-    assert "synology_update_status" in result["note"]
+    assert "update_status" in result["note"]
 
 
 def test_failed_precheck_call_blocks():
@@ -553,7 +554,7 @@ def test_autoblock_enable_refused_with_empty_allow_list():
 def test_autoblock_knob_change_is_allowed_on_an_enabled_empty_list():
     """A knobs-only change (no enable in the request) must go through even when
     auto-block is already enabled with an empty allow list -- a state
-    synology_autoblock_allow_remove can create. Only an enable transition is
+    autoblock_allow_remove can create. Only an enable transition is
     refused."""
     fake, g, p = stateful(auto_block={"attempts": 10, "enable": True, "expire_day": 0, "within_mins": 5})
     with g, p:
@@ -813,7 +814,7 @@ def test_confirmed_write_with_failed_read_back_is_unverified_success(write_key, 
     assert result["verified"] is False
     assert result["after"] is None
     assert result["read_back_error"]["code"] == 119
-    assert "synology_security_posture" in result["note"]
+    assert "security_posture" in result["note"]
 
 
 WRITES = [
@@ -847,7 +848,7 @@ def test_security_write_without_an_answer_reports_an_unknown_outcome(key, write)
     assert result["success"] is False
     assert result["outcome"] == "unknown"
     assert result["error"]["code"] == "network_error"
-    assert "synology_security_posture" in result["note"]
+    assert "security_posture" in result["note"]
     assert result["before"] is not None
 
 
@@ -922,10 +923,10 @@ def server():
 def test_tools_are_registered(server):
     names = {t.name for t in server._get_tool_definitions()}
     assert {
-        "synology_update_status",
-        "synology_security_posture",
-        "synology_dsm_update_download",
-        "synology_dsm_update_install",
+        "update_status",
+        "security_posture",
+        "dsm_update_download",
+        "dsm_update_install",
     } <= names
 
 
@@ -936,15 +937,15 @@ def test_download_refuses_without_boolean_confirm(server, confirm):
         args["confirm"] = confirm
     fake, g, p = dsm(base_routes())
     with g, p, pytest.raises(ToolFailureError):
-        asyncio.run(server._dispatch_tool("synology_dsm_update_download", args))
+        asyncio.run(server._dispatch_tool("dsm_update_download", args))
     assert not fake.calls
 
 
 def test_install_without_confirm_only_prechecks(server):
     fake, g, p = dsm(install_routes())
     with g, p:
-        content = asyncio.run(server._dispatch_tool("synology_dsm_update_install", {"base_url": BASE}))
-    body = json.loads(content[0].text)
+        content = asyncio.run(server._dispatch_tool("dsm_update_install", {"base_url": BASE}))
+    body = result_payload(content)
     assert body["installed"] is False
     assert not fake.called("SYNO.Core.Upgrade", "start")
 
@@ -955,8 +956,8 @@ def test_install_dry_run_note_names_blockers_when_there_are_any(server):
     refused."""
     fake, g, p = dsm(install_routes(state={"status": "none", "allow_upgrade": True}))
     with g, p:
-        content = asyncio.run(server._dispatch_tool("synology_dsm_update_install", {"base_url": BASE}))
-    body = json.loads(content[0].text)
+        content = asyncio.run(server._dispatch_tool("dsm_update_install", {"base_url": BASE}))
+    body = result_payload(content)
     assert body["installed"] is False
     assert "blockers" in body["note"]
     assert not fake.called("SYNO.Core.Upgrade", "start")
@@ -969,8 +970,8 @@ def test_install_dry_run_note_names_the_accepts_a_reissue_needs(server):
     pre = ok({"precheck": False, "eulacheck": True, "eulacheck_content": "<p>terms</p>"})
     fake, g, p = dsm(install_routes(precheck=pre))
     with g, p:
-        content = asyncio.run(server._dispatch_tool("synology_dsm_update_install", {"base_url": BASE}))
-    body = json.loads(content[0].text)
+        content = asyncio.run(server._dispatch_tool("dsm_update_install", {"base_url": BASE}))
+    body = result_payload(content)
     assert body["installed"] is False
     assert "accept_eula=true" in body["note"]
     assert not fake.called("SYNO.Core.Upgrade", "start")
@@ -979,16 +980,16 @@ def test_install_dry_run_note_names_the_accepts_a_reissue_needs(server):
 def test_install_with_confirm_installs(server):
     fake, g, p = dsm(install_routes())
     with g, p:
-        asyncio.run(server._dispatch_tool("synology_dsm_update_install", {"base_url": BASE, "confirm": True}))
+        asyncio.run(server._dispatch_tool("dsm_update_install", {"base_url": BASE, "confirm": True}))
     assert fake.called("SYNO.Core.Upgrade", "start")
 
 
 WRITE_TOOLS = [
-    ("synology_terminal_set", {"enable_telnet": False}),
-    ("synology_autoblock_set", {"enable": False}),
-    ("synology_autoblock_allow_add", {"entries": ["192.168.0.5"]}),
-    ("synology_autoblock_allow_remove", {"entries": ["192.168.0.5"]}),
-    ("synology_https_redirect_set", {"enable": True}),
+    ("terminal_set", {"enable_telnet": False}),
+    ("autoblock_set", {"enable": False}),
+    ("autoblock_allow_add", {"entries": ["192.168.0.5"]}),
+    ("autoblock_allow_remove", {"entries": ["192.168.0.5"]}),
+    ("https_redirect_set", {"enable": True}),
 ]
 
 
@@ -1010,12 +1011,12 @@ def test_hardening_tools_refuse_without_boolean_confirm(server, name, args, conf
 
 
 @pytest.mark.parametrize("name,args", [
-    ("synology_terminal_set", {}),
-    ("synology_terminal_set", {"enable_telnet": "false"}),
-    ("synology_autoblock_set", {}),
-    ("synology_autoblock_allow_add", {"entries": []}),
-    ("synology_autoblock_allow_add", {"entries": "192.168.0.5"}),
-    ("synology_https_redirect_set", {"enable": "true"}),
+    ("terminal_set", {}),
+    ("terminal_set", {"enable_telnet": "false"}),
+    ("autoblock_set", {}),
+    ("autoblock_allow_add", {"entries": []}),
+    ("autoblock_allow_add", {"entries": "192.168.0.5"}),
+    ("https_redirect_set", {"enable": "true"}),
 ])
 def test_hardening_tools_refuse_bad_arguments(server, name, args):
     fake, g, p = stateful()
@@ -1027,12 +1028,12 @@ def test_hardening_tools_refuse_bad_arguments(server, name, args):
 def test_terminal_set_through_the_server(server):
     fake, g, p = stateful()
     with g, p:
-        content = asyncio.run(server._dispatch_tool("synology_terminal_set", {"base_url": BASE, "confirm": True, "enable_telnet": False}))
-    assert json.loads(content[0].text)["after"]["telnet_enabled"] is False
+        content = asyncio.run(server._dispatch_tool("terminal_set", {"base_url": BASE, "confirm": True, "enable_telnet": False}))
+    assert result_payload(content)["after"]["telnet_enabled"] is False
 
 
 def test_install_refuses_undeclared_arguments(server):
     fake, g, p = dsm(install_routes())
     with g, p, pytest.raises(ToolFailureError):
-        asyncio.run(server._dispatch_tool("synology_dsm_update_install", {"base_url": BASE, "confirm": True, "force": True}))
+        asyncio.run(server._dispatch_tool("dsm_update_install", {"base_url": BASE, "confirm": True, "force": True}))
     assert not fake.calls

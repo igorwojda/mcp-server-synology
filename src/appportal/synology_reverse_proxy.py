@@ -116,7 +116,7 @@ def _write_outcome(result: Dict[str, Any]) -> Dict[str, Any]:
         error["outcome_unknown"] = True
         error["message"] = (
             f"{error.get('message', '')} -- DSM may still have applied this change. "
-            "Check synology_reverse_proxy_list before retrying."
+            "Check reverse_proxy_list before retrying."
         )
     return result
 
@@ -133,7 +133,7 @@ def _applied_without_readback(method: str, read_failure: Dict[str, Any]) -> Dict
             "readback_failed": True,
             "message": (
                 f"DSM confirmed the {method}, but reading the entry back failed. "
-                "Call synology_reverse_proxy_list to see its current state."
+                "Call reverse_proxy_list to see its current state."
             ),
             "readback_error": read_failure.get("error"),
         },

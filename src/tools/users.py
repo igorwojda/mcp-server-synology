@@ -8,8 +8,9 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_list_users",
-        description="List all local users on the Synology NAS",
+        name="user_list",
+        title="List Users",
+        description="List local DSM user accounts. Names feed user_get and the other user tools.",
         schema={
             "type": "object",
             "properties": {
@@ -29,8 +30,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_get_user",
-        description="Get detailed information about a specific user",
+        name="user_get",
+        title="Get User",
+        description="Get one local DSM user's details by name.",
         schema={
             "type": "object",
             "properties": {
@@ -50,8 +52,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_create_user",
-        description="Create a new local user on the Synology NAS",
+        name="user_create",
+        title="Create User",
+        description="Create a local DSM user account. Grant share access afterwards with user_share_permission_set and groups with group_member_add.",
         schema={
             "type": "object",
             "properties": {
@@ -82,7 +85,8 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_set_user",
+        name="user_update",
+        title="Modify User",
         description="Modify an existing user (rename, change password, enable/disable)",
         schema={
             "type": "object",
@@ -112,8 +116,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_delete_user",
-        description="Delete a local user from the Synology NAS",
+        name="user_delete",
+        title="Delete User",
+        description="Permanently delete a local DSM user account.",
         schema={
             "type": "object",
             "properties": {
@@ -133,8 +138,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_list_groups",
-        description="List all local groups on the Synology NAS",
+        name="group_list",
+        title="List Groups",
+        description="List local DSM groups.",
         schema={
             "type": "object",
             "properties": {
@@ -154,7 +160,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_list_group_members",
+        name="group_member_list",
+        title="List Group Members",
         description="List members of a specific group. Only DSM user accounts are enumerated — non-user members (e.g. service accounts like 'Virtualization' that appear in /etc/group) are omitted, so do not treat this as an authoritative privileged-group audit",
         schema={
             "type": "object",
@@ -175,7 +182,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_add_user_to_group",
+        name="group_member_add",
+        title="Add User to Groups",
         description="Add a user to one or more groups. DSM applies this as an async batch task; the tool polls the group listing and reports `verified` — check it, since `success` alone only means the task was queued",
         schema={
             "type": "object",
@@ -201,7 +209,8 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_remove_user_from_group",
+        name="group_member_remove",
+        title="Remove User from Groups",
         description="Remove a user from one or more groups. DSM applies this as an async batch task; the tool polls the group listing and reports `verified` — check it, since `success` alone only means the task was queued",
         schema={
             "type": "object",
@@ -227,8 +236,9 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_get_user_permissions",
-        description="Get shared folder permissions for a user",
+        name="user_share_permission_get",
+        title="Get User Share Permissions",
+        description="Get a user's access (read/write/deny) to each shared folder.",
         schema={
             "type": "object",
             "properties": {
@@ -248,8 +258,10 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_set_user_permissions",
-        description="Set shared folder permissions for a user (read/write/deny per folder)",
+        name="user_share_permission_set",
+        title="Set User Share Permissions",
+        idempotent=True,
+        description="Set a user's access per shared folder: read/write (is_writable=true), read-only (is_writable=false) or no access (is_deny=true). Each entry names one folder.",
         schema={
             "type": "object",
             "properties": {

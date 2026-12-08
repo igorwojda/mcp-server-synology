@@ -26,7 +26,7 @@ class TestCoverage:
     def test_catalog_size_is_deliberate(self):
         # The catalog is the product surface; a spec dropped while editing a
         # module should fail here, not silently shrink tools/list.
-        assert len(SPECS) == 107
+        assert len(SPECS) == 115
 
     def test_every_spec_carries_annotations(self):
         for spec in ALL_TOOLS:
@@ -35,14 +35,14 @@ class TestCoverage:
 
 class TestRiskView:
     def test_read_only_tools_map_to_read(self):
-        for name in ("list_directory", "synology_update_status"):
+        for name in ("file_list", "update_status"):
             assert risk_for(SPECS[name].annotations, name) is Risk.READ
 
     def test_additive_tools_map_to_additive(self):
-        assert risk_for(SPECS["create_directory"].annotations, "create_directory") is Risk.ADDITIVE
+        assert risk_for(SPECS["folder_create"].annotations, "folder_create") is Risk.ADDITIVE
 
     def test_destructive_tools_map_to_destructive(self):
-        for name in ("delete", "synology_terminal_set"):
+        for name in ("file_delete", "terminal_set"):
             assert risk_for(SPECS[name].annotations, name) is Risk.DESTRUCTIVE
 
     def test_incomplete_write_hints_are_destructive(self):
@@ -59,10 +59,10 @@ class TestRiskView:
 
     def test_dsm_install_precheck_is_read_only(self):
         # The handler's no-confirm branch runs DSM's pre-install checks only.
-        hints = SPECS["synology_dsm_update_install"].annotations
-        assert risk_for(hints, "synology_dsm_update_install", {}) is Risk.READ
-        assert risk_for(hints, "synology_dsm_update_install", {"confirm": False}) is Risk.READ
-        assert risk_for(hints, "synology_dsm_update_install", {"confirm": True}) is Risk.DESTRUCTIVE
+        hints = SPECS["dsm_update_install"].annotations
+        assert risk_for(hints, "dsm_update_install", {}) is Risk.READ
+        assert risk_for(hints, "dsm_update_install", {"confirm": False}) is Risk.READ
+        assert risk_for(hints, "dsm_update_install", {"confirm": True}) is Risk.DESTRUCTIVE
 
 
 class TestDynamicEscalation:
@@ -70,15 +70,15 @@ class TestDynamicEscalation:
         # The specs classify the overwrite-capable file tools as destructive
         # outright; the dynamic check keeps them destructive even if that
         # classification ever softens to additive.
-        for name in ("create_file", "copy_file", "move_file"):
+        for name in ("file_create", "file_copy", "file_move"):
             hints = SPECS[name].annotations
             assert risk_for(hints, name, {"overwrite": True}) is Risk.DESTRUCTIVE
             assert risk_for(hints, name, {"overwrite": False}) is Risk.DESTRUCTIVE
 
     def test_password_argument_escalates_set_user(self):
         assert risk_for(
-            SPECS["synology_set_user"].annotations, "synology_set_user", {"password": "x"}
+            SPECS["user_update"].annotations, "user_update", {"password": "x"}
         ) is Risk.DESTRUCTIVE
         assert risk_for(
-            SPECS["create_directory"].annotations, "create_directory", {"password": "x"}
+            SPECS["folder_create"].annotations, "folder_create", {"password": "x"}
         ) is Risk.ADDITIVE

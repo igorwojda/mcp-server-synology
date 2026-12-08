@@ -28,8 +28,9 @@ import websockets
 
 from audit import is_secret_key
 from config import config
-from mcp_server import ToolFailureError
-from tool_safety import fence_content
+from mcp_server import SERVER_INSTRUCTIONS, ToolFailureError
+from tool_result import exception_result, failure_result, success_result
+from tool_result import wire as _wire_result
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -37,15 +38,15 @@ logger = logging.getLogger(__name__)
 
 # Keys whose VALUE is a credential, wherever it appears in a JSON-RPC frame.
 # The full-frame DEBUG logs below are the only place this process writes tool
-# arguments to disk, and a `tools/call` for synology_login, synology_create_user
-# or ds_create_task carries a live password in exactly these fields. LOG_LEVEL
+# arguments to disk, and a `tools/call` for session_login, user_create
+# or download_task_create carries a live password in exactly these fields. LOG_LEVEL
 # is a documented setting and ./logs is a mounted volume, so at DEBUG those
 # passwords outlived the call in a file the user never thinks of as secret.
 #
 # This is an allowlist of exact key names, so it has to carry every credential
 # field the tools actually declare -- a name that is missing is a value written
 # to disk in the clear. Verified against the tool schemas in mcp_server.py:
-# `chap_password` (synology_target_create, an iSCSI CHAP secret) was absent and
+# `chap_password` (iscsi_target_create, an iSCSI CHAP secret) was absent and
 # was logged verbatim.
 #
 # Masking keys come from audit.is_secret_key -- the same single source the
@@ -137,6 +138,8 @@ class MCPBridge:
                             "name": config.server_name,
                             "version": config.server_version,
                         },
+                        # Part of InitializeResult since 2024-11-05.
+                        "instructions": SERVER_INSTRUCTIONS,
                     },
                 }
 
@@ -181,21 +184,13 @@ class MCPBridge:
                     return {
                         "jsonrpc": "2.0",
                         "id": request_id,
-                        "result": {
-                            "isError": True,
-                            "content": [
-                                {"type": "text", "text": json.dumps(failure.payload, indent=2)}
-                            ],
-                        },
+                        "result": _wire_result(failure_result(failure.payload)),
                     }
                 except Exception as e:
                     return {
                         "jsonrpc": "2.0",
                         "id": request_id,
-                        "result": {
-                            "isError": True,
-                            "content": [{"type": "text", "text": f"Error executing {tool_name}: {e!s}"}],
-                        },
+                        "result": _wire_result(exception_result(tool_name, e)),
                     }
 
                 if isinstance(result, types.InputRequiredResult):
@@ -221,7 +216,7 @@ class MCPBridge:
                 return {
                     "jsonrpc": "2.0",
                     "id": request_id,
-                    "result": {"content": [_wire(item) for item in fence_content(result)]},
+                    "result": _wire_result(success_result(result)),
                 }
 
             elif method == "ping":

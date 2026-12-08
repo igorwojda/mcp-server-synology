@@ -2,6 +2,67 @@
 
 ## [Unreleased]
 
+### Breaking
+This release redesigns the tool API; there are no compatibility aliases.
+- **Tools are named `<object>_<verb>`**, grouped by area, without a `synology_` prefix (clients
+  already namespace tools by server): `file_list`, `download_task_create`, `container_start`,
+  `iscsi_target_map_luns`, `user_share_permission_set`.
+- **Every result is one JSON object**, returned as `structuredContent` and as fenced JSON text.
+  Lists come back under `items`. `file_read` in text mode returns the file as written in the text
+  channel, with `{path, encoding, content}` in `structuredContent`.
+- **Failures set `isError: true`** with `{"success": false, "error": {"code", "message"}}`, including
+  login/logout failures (`authentication_failed`, `logout_failed`, `invalid_base_url`), unknown
+  tools (`unknown_tool`) and unexpected exceptions (`internal_error`).
+- **Requires `mcp>=2.3.0`**, the SDK release that serves MCP `2026-07-28`.
+
+### Added
+- **MCP `2026-07-28`** on stdio and Streamable HTTP: `server/discover`, no handshake, per-request
+  `_meta`. Clients in `auto` mode pick it; `2025-11-25` and earlier still work through the SDK's
+  `initialize` fallback. Covered by `tests/test_protocol.py` with the official SDK client.
+- **Tool titles** — every tool has a human-readable `title`, on the tool and in its annotations.
+- **`idempotentHint` and `openWorldHint`** — writes that can be repeated safely (pause/resume,
+  start/stop, the `*_set` tools, image pulls) say so, and `openWorldHint` is `true` only on the five
+  tools that make the NAS reach the internet (download tasks, registry search/tags, image pull, DSM
+  update download); everything else reports `false`. The safety buckets and risk tier are unchanged.
+- **Server instructions** at discover/initialize: naming scheme, how to target a NAS, where to
+  start, confirmation, the untrusted-data fence, result shape, and which container calls are
+  expensive. Also sent over the Xiaozhi bridge. The server also reports a `title` and `description`.
+- **`AGENTS.md`** (and `CLAUDE.md` importing it) — how to build, test and add a tool.
+- **README: MCP protocol section**, Claude Code and Codex CLI setup (`claude mcp add` /
+  `codex mcp add`), and the previously undocumented tools: users and groups, `share_create`,
+  `download_file_list`, `iscsi_target_delete`.
+- **File Station API coverage** (checked against Synology's File Station API guide; every API used
+  is available since DSM 6.0):
+  - `folder_size` and `file_md5` run DSM's background tasks and wait for the result.
+  - `file_thumbnail` returns the thumbnail as MCP image content (up to 4 MiB).
+  - `archive_list`, `archive_extract` and `archive_compress` handle zip/7z/tar archives. Extract
+    with `overwrite` and compress follow the write roots; compress refuses an existing destination.
+  - `share_link_list`, `share_link_create` and `share_link_delete` manage public sharing links.
+    Creating or deleting a link always asks for confirmation.
+  - `file_list` gained `offset`, `limit`, `sort_by`, `sort_direction`, `pattern` and `filetype`,
+    and reports `total` so large folders can be paged.
+
+### Changed
+- **README rewritten** as a short guide: quick start, client setup, what it can do, safety, configuration. Reference material moved to `docs/` (`tools.md`, `safety.md`, `configuration.md`, `remote-http.md`, `xiaozhi.md`). Install instructions use Git, because the `mcp-server-synology` PyPI package is the upstream project.
+- **Project links point to [igorwojda/mcp-server-synology](https://github.com/igorwojda/mcp-server-synology)**:
+  package metadata, the server's `websiteUrl`, the clone command and the `ghcr.io` image name.
+  The README credits the original [atom2ueki/mcp-server-synology](https://github.com/atom2ueki/mcp-server-synology).
+- **Sharper tool descriptions** — 47 thin descriptions ("Start a container", "Delete a Docker
+  image") now say what the tool affects, which sibling to use instead, and which tool produces
+  its inputs.
+- **The reported server version is the installed package version**, not a hard-coded `1.0.0`.
+  `MCP_SERVER_VERSION` still overrides it.
+- **stdio uses the same initialization options as HTTP**, so both transports advertise identical
+  name, version, title, instructions and capabilities.
+- **One result renderer** (`src/tool_result.py`) for stdio, HTTP and the Xiaozhi bridge.
+- README: Codeium section renamed to Windsurf; architecture tree updated to the current layout.
+
+### Fixed
+- **`container_registry_tags`** advertised a `tag` argument it ignored and hid the
+  `offset`/`limit` it reads. The schema now matches the handler.
+- **`container_image_list`** now exposes the `offset`/`limit` pagination its handler already supported.
+- **Tool descriptions and messages said `secrets.json`**; the file is `settings.json`.
+
 ## [1.10.0] - 2026-12-07
 
 ### Added

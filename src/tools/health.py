@@ -8,7 +8,8 @@ from tools._common import READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_system_info",
+        name="system_info",
+        title="System Info",
         description="Get Synology NAS system information: model, serial, DSM version, uptime, temperature",
         schema={
             "type": "object",
@@ -29,7 +30,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_utilization",
+        name="system_utilization",
+        title="CPU and Memory Utilization",
         description="Get real-time CPU, memory, swap, and disk I/O utilization",
         schema={
             "type": "object",
@@ -50,7 +52,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_disk_health",
+        name="disk_list",
+        title="Disk Health",
         description="List all physical disks with SMART health status, model, temperature, and capacity",
         schema={
             "type": "object",
@@ -71,7 +74,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_disk_smart",
+        name="disk_smart",
+        title="Disk S.M.A.R.T. Details",
         description="Get detailed S.M.A.R.T. attributes for a specific physical disk",
         schema={
             "type": "object",
@@ -86,7 +90,7 @@ TOOLS = (
                 },
                 "disk_id": {
                     "type": "string",
-                    "description": "Disk identifier from synology_disk_health output — "
+                    "description": "Disk identifier from disk_list output — "
                     "either the disk id (e.g. 'sata1', 'sda', "
                     "'nvme0n1') or its device path (e.g. "
                     "'/dev/sata1')",
@@ -98,7 +102,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_volume_status",
+        name="volume_list",
+        title="Volume Status",
         description="List all volumes/filesystems with status, total size, used space, and RAID info",
         schema={
             "type": "object",
@@ -119,7 +124,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_storage_pool",
+        name="storage_pool_list",
+        title="Storage Pools",
         description="List RAID/storage pools with RAID level, status, and member disks",
         schema={
             "type": "object",
@@ -140,8 +146,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_lun_list",
-        description="List all iSCSI LUNs with name, UUID, size, type, status and backing volume. To see which target a LUN is attached to, use synology_target_list.",
+        name="iscsi_lun_list",
+        title="List iSCSI LUNs",
+        description="List all iSCSI LUNs with name, UUID, size, type, status and backing volume. To see which target a LUN is attached to, use iscsi_target_list.",
         schema={
             "type": "object",
             "properties": {
@@ -161,7 +168,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_lun_get",
+        name="iscsi_lun_get",
+        title="Get iSCSI LUN",
         description="Get details for a single iSCSI LUN by name or UUID",
         schema={
             "type": "object",
@@ -176,7 +184,7 @@ TOOLS = (
                 },
                 "name": {
                     "type": "string",
-                    "description": "LUN name or UUID from synology_lun_list output",
+                    "description": "LUN name or UUID from iscsi_lun_list output",
                 },
             },
             "required": ["name"],
@@ -185,7 +193,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_network",
+        name="network_status",
+        title="Network Interfaces",
         description="Get network interface status and transfer rates",
         schema={
             "type": "object",
@@ -206,7 +215,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_ups",
+        name="ups_status",
+        title="UPS Status",
         description="Get UPS (uninterruptible power supply) status, battery level, and power info",
         schema={
             "type": "object",
@@ -227,7 +237,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_services",
+        name="package_list",
+        title="Installed Packages",
         description="List installed packages/services and their running status",
         schema={
             "type": "object",
@@ -248,7 +259,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_system_log",
+        name="system_log",
+        title="System Log",
         description="Get recent system log entries for diagnosing issues",
         schema={
             "type": "object",
@@ -270,7 +282,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_health_summary",
+        name="health_summary",
+        title="Health Summary",
         description="Get a combined health overview: system info, CPU/memory utilization, disk health, volume status, storage pools, network, and UPS — all in one call",
         schema={
             "type": "object",

@@ -24,7 +24,7 @@ Two traps make a damaged share look worse — or better — than it is:
 
 Also check the obvious first: **the MCP trash and the Recycle Bin**.
 
-- If the delete went through the MCP server's `delete` tool, look in
+- If the delete went through the MCP server's `file_delete` tool, look in
   `<share>/#trash/<YYYY-MM-DD>/` first. The tool result reports
   `soft_delete: true` and `trash_path`, and the audit trail's
   `delete_placement` lines name the exact location. A file there is a plain
@@ -32,7 +32,7 @@ Also check the obvious first: **the MCP trash and the Recycle Bin**.
   `original_path`, not a path inferred from the layout: basename collisions
   use a unique subdirectory. A custom trash location may also be configured.
 - If the share had DSM's Recycle Bin enabled, deleted files are in
-  `<share>/#recycle/<path>`. The MCP's `list_directory` on `#recycle` answers
+  `<share>/#recycle/<path>`. The MCP's `file_list` on `#recycle` answers
   error 408 when the bin does not exist.
 
 ## Step 1 — inventory the snapshots

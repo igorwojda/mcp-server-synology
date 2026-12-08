@@ -257,7 +257,7 @@ class SynologyUserManager:
                 f"DSM accepted the request (async batch task {task_id}) but the "
                 f"membership change was not visible in the group listing after "
                 f"{GROUP_WRITE_VERIFY_ATTEMPTS} checks — treat this as 'queued', "
-                f"not 'applied'. Re-check with synology_list_group_members."
+                f"not 'applied'. Re-check with group_member_list."
             )
         return result
 

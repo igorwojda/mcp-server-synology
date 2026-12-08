@@ -8,7 +8,8 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_lun_create",
+        name="iscsi_lun_create",
+        title="Create iSCSI LUN",
         description="Create an iSCSI LUN on a volume. Returns its uuid and lun_id. On a btrfs volume DSM provisions thin by default.",
         schema={
             "type": "object",
@@ -51,7 +52,8 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_lun_delete",
+        name="iscsi_lun_delete",
+        title="Delete iSCSI LUN",
         description="DESTRUCTIVE. Permanently delete an iSCSI LUN and everything stored on it. Requires confirm=true.",
         schema={
             "type": "object",
@@ -64,7 +66,7 @@ TOOLS = (
                     "type": "string",
                     "description": "Synology NAS base URL (alternative to nas_name)",
                 },
-                "uuid": {"type": "string", "description": "LUN UUID from synology_lun_list"},
+                "uuid": {"type": "string", "description": "LUN UUID from iscsi_lun_list"},
                 "confirm": {
                     "type": "boolean",
                     "description": "Must be true. Guards against deleting a LUN by "
@@ -77,7 +79,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_target_list",
+        name="iscsi_target_list",
+        title="List iSCSI Targets",
         description="List iSCSI targets with IQN, auth type, enabled state and the LUNs mapped to each",
         schema={
             "type": "object",
@@ -98,7 +101,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_target_get",
+        name="iscsi_target_get",
+        title="Get iSCSI Target",
         description="Get a single iSCSI target by its numeric target_id",
         schema={
             "type": "object",
@@ -113,7 +117,7 @@ TOOLS = (
                 },
                 "target_id": {
                     "type": "integer",
-                    "description": "Numeric target_id from synology_target_list",
+                    "description": "Numeric target_id from iscsi_target_list",
                 },
             },
             "required": ["target_id"],
@@ -122,7 +126,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_target_create",
+        name="iscsi_target_create",
+        title="Create iSCSI Target",
         description="Create an iSCSI target. Returns its target_id. Leave chap_user/chap_password unset for a target with no authentication.",
         schema={
             "type": "object",
@@ -164,7 +169,8 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_target_delete",
+        name="iscsi_target_delete",
+        title="Delete iSCSI Target",
         description="DESTRUCTIVE. Delete an iSCSI target. Mapped LUNs survive but become unreachable over iSCSI. Requires confirm=true.",
         schema={
             "type": "object",
@@ -179,7 +185,7 @@ TOOLS = (
                 },
                 "target_id": {
                     "type": "integer",
-                    "description": "Numeric target_id from synology_target_list",
+                    "description": "Numeric target_id from iscsi_target_list",
                 },
                 "confirm": {
                     "type": "boolean",
@@ -193,7 +199,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_target_map_lun",
+        name="iscsi_target_map_luns",
+        title="Map LUNs to Target",
         description="Map one or more LUNs to an iSCSI target, making them visible to initiators that connect to it",
         schema={
             "type": "object",
@@ -208,12 +215,12 @@ TOOLS = (
                 },
                 "target_id": {
                     "type": "integer",
-                    "description": "Numeric target_id from synology_target_list",
+                    "description": "Numeric target_id from iscsi_target_list",
                 },
                 "lun_uuids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "LUN UUIDs from synology_lun_list",
+                    "description": "LUN UUIDs from iscsi_lun_list",
                 },
             },
             "required": ["target_id", "lun_uuids"],
@@ -222,7 +229,8 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="synology_target_unmap_lun",
+        name="iscsi_target_unmap_luns",
+        title="Unmap LUNs from Target",
         description="DESTRUCTIVE. Unmap one or more LUNs from an iSCSI target, disconnecting them from any initiator currently using them. The LUNs themselves are not deleted. Requires confirm=true.",
         schema={
             "type": "object",
@@ -237,12 +245,12 @@ TOOLS = (
                 },
                 "target_id": {
                     "type": "integer",
-                    "description": "Numeric target_id from synology_target_list",
+                    "description": "Numeric target_id from iscsi_target_list",
                 },
                 "lun_uuids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "LUN UUIDs from synology_lun_list",
+                    "description": "LUN UUIDs from iscsi_lun_list",
                 },
                 "confirm": {
                     "type": "boolean",

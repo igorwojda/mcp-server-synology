@@ -72,7 +72,7 @@ jobs:
       - run: pip install ".[test]"
       # Pinned so the checker itself does not gain rules on its own release
       # schedule. It does not pin the dependencies mypy reads types from --
-      # `mcp>=2.2.0` is unbounded, and a new mcp-types release changing a model
+      # `mcp>=2.3.0` is unbounded, and a new mcp-types release changing a model
       # can still turn this job red with no change to the code.
       - run: pip install mypy==2.4.1
       # The layout the resolution depends on, asserted rather than assumed.

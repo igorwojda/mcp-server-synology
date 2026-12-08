@@ -63,7 +63,7 @@ def make_server(tmp_path):
 
     srv._register_tool(
         ToolSpec(
-            "delete",
+            "file_delete",
             "Delete a file",
             {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
             handler,
@@ -75,13 +75,13 @@ def make_server(tmp_path):
         return [types.TextContent(type="text", text="ok")]
 
     srv._register_tool(
-        ToolSpec("synology_status", "Status", {"type": "object", "properties": {}}, read_handler, READ_ONLY)
+        ToolSpec("session_status", "Status", {"type": "object", "properties": {}}, read_handler, READ_ONLY)
     )
     return srv, calls
 
 
 def params(**kwargs) -> types.CallToolRequestParams:
-    return types.CallToolRequestParams(name="delete", **kwargs)
+    return types.CallToolRequestParams(name="file_delete", **kwargs)
 
 
 def audit_lines(tmp_path):
@@ -91,7 +91,7 @@ def audit_lines(tmp_path):
 class TestRoundTrip:
     def test_first_call_asks_and_does_not_execute(self, tmp_path):
         srv, calls = make_server(tmp_path)
-        result = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, FakeContext(), params(arguments={"path": "/media/x"})))
+        result = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, FakeContext(), params(arguments={"path": "/media/x"})))
         assert isinstance(result, types.InputRequiredResult)
         assert result.result_type == "input_required"
         assert "confirm" in result.input_requests
@@ -104,13 +104,13 @@ class TestRoundTrip:
     def test_accept_retry_executes(self, tmp_path):
         srv, calls = make_server(tmp_path)
         ctx = FakeContext()
-        first = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
+        first = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
         retry = params(
             arguments={"path": "/media/x"},
             request_state=first.request_state,
             input_responses={"confirm": {"action": "accept", "content": {"approve": True}}},
         )
-        result = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, retry))
+        result = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, retry))
         assert [c.text for c in result] == ["executed"]
         assert calls == [{"path": "/media/x", "base_url": "http://nas.example:5000"}]
         assert audit_lines(tmp_path)[-1]["confirmation"] == "round-trip"
@@ -118,14 +118,14 @@ class TestRoundTrip:
     def test_decline_refuses(self, tmp_path):
         srv, calls = make_server(tmp_path)
         ctx = FakeContext()
-        first = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
+        first = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
         retry = params(
             arguments={"path": "/media/x"},
             request_state=first.request_state,
             input_responses={"confirm": {"action": "accept", "content": {"approve": False}}},
         )
         with pytest.raises(ToolFailureError) as caught:
-            asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, retry))
+            asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, retry))
         assert caught.value.payload["error"]["code"] == "confirmation_declined"
         assert calls == []
         refusal = audit_lines(tmp_path)[-1]
@@ -136,29 +136,29 @@ class TestRoundTrip:
     def test_state_does_not_transfer_to_other_arguments(self, tmp_path):
         srv, calls = make_server(tmp_path)
         ctx = FakeContext()
-        first = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
+        first = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
         retry = params(
             arguments={"path": "/media/other"},
             request_state=first.request_state,
             input_responses={"confirm": {"action": "accept", "content": {"approve": True}}},
         )
         with pytest.raises(ToolFailureError) as caught:
-            asyncio_run(srv._dispatch_tool("delete", {"path": "/media/other"}, ctx, retry))
+            asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/other"}, ctx, retry))
         assert caught.value.payload["error"]["code"] == "confirmation_invalid"
         assert calls == []
 
     def test_state_cannot_be_replayed(self, tmp_path):
         srv, calls = make_server(tmp_path)
         ctx = FakeContext()
-        first = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
+        first = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, params(arguments={"path": "/media/x"})))
         retry = params(
             arguments={"path": "/media/x"},
             request_state=first.request_state,
             input_responses={"confirm": {"action": "accept", "content": {"approve": True}}},
         )
-        asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, retry))
+        asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, retry))
         with pytest.raises(ToolFailureError) as caught:
-            asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, retry))
+            asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, retry))
         assert caught.value.payload["error"]["code"] == "confirmation_invalid"
         assert len(calls) == 1
 
@@ -169,7 +169,7 @@ class TestFallback:
         with pytest.raises(ToolFailureError) as caught:
             asyncio_run(
                 srv._dispatch_tool(
-                    "delete", {"path": "/media/x"}, FakeContext(version="2025-11-25"),
+                    "file_delete", {"path": "/media/x"}, FakeContext(version="2025-11-25"),
                     params(arguments={"path": "/media/x"}),
                 )
             )
@@ -182,7 +182,7 @@ class TestFallback:
         srv, calls = make_server(tmp_path)
         result = asyncio_run(
             srv._dispatch_tool(
-                "delete", {"path": "/media/library/x"}, FakeContext(bare=True),
+                "file_delete", {"path": "/media/library/x"}, FakeContext(bare=True),
                 params(arguments={"path": "/media/library/x"}),
             )
         )
@@ -194,7 +194,7 @@ class TestFallback:
         with pytest.raises(ToolFailureError) as caught:
             asyncio_run(
                 srv._dispatch_tool(
-                    "delete", {"path": "/media/x"}, FakeContext(form=False),
+                    "file_delete", {"path": "/media/x"}, FakeContext(form=False),
                     params(arguments={"path": "/media/x"}),
                 )
             )
@@ -203,10 +203,10 @@ class TestFallback:
 
     def test_agent_supplied_token_cannot_bypass_form(self, tmp_path):
         srv, calls = make_server(tmp_path)
-        token = srv.confirm.issue("delete", {"path": "/media/x"})
+        token = srv.confirm.issue("file_delete", {"path": "/media/x"})
         with pytest.raises(ToolFailureError) as caught:
             asyncio_run(srv._dispatch_tool(
-                "delete", {"path": "/media/x", "confirm_token": token}, FakeContext(),
+                "file_delete", {"path": "/media/x", "confirm_token": token}, FakeContext(),
                 params(arguments={"path": "/media/x"}),
             ))
         assert caught.value.payload["error"]["code"] == "confirmation_required"
@@ -220,7 +220,7 @@ class TestModes:
         srv, calls = make_server(tmp_path)
         result = asyncio_run(
             srv._dispatch_tool(
-                "delete", {"path": "/media/x"}, FakeContext(version="2025-11-25"),
+                "file_delete", {"path": "/media/x"}, FakeContext(version="2025-11-25"),
                 params(arguments={"path": "/media/x"}),
             )
         )
@@ -233,7 +233,7 @@ class TestModes:
         with pytest.raises(ToolFailureError) as caught:
             asyncio_run(
                 srv._dispatch_tool(
-                    "delete", {"path": "/media/x"}, FakeContext(),
+                    "file_delete", {"path": "/media/x"}, FakeContext(),
                     params(arguments={"path": "/media/x"}),
                 )
             )
@@ -247,7 +247,7 @@ def asyncio_run(coro):
     return asyncio.run(coro)
 
 
-@pytest.mark.parametrize("name", ["create_file", "copy_file", "move_file"])
+@pytest.mark.parametrize("name", ["file_create", "file_copy", "file_move"])
 def test_overwrite_requires_form_before_handler_runs(tmp_path, name):
     srv, calls = make_server(tmp_path)
     async def write(arguments):
@@ -272,7 +272,7 @@ def test_overwrite_requires_form_before_handler_runs(tmp_path, name):
 def test_audit_write_failure_stops_the_approved_handler(tmp_path, monkeypatch):
     srv, calls = make_server(tmp_path)
     args = {"path": "/media/x"}
-    first = asyncio_run(srv._dispatch_tool("delete", args, FakeContext()))
+    first = asyncio_run(srv._dispatch_tool("file_delete", args, FakeContext()))
     retry = params(
         arguments=args, request_state=first.request_state,
         input_responses={"confirm": {"action": "accept", "content": {"approve": True}}},
@@ -281,14 +281,14 @@ def test_audit_write_failure_stops_the_approved_handler(tmp_path, monkeypatch):
         raise OSError("disk full")
     monkeypatch.setattr(srv.audit, "_append", full_disk)
     with pytest.raises(ToolFailureError) as caught:
-        asyncio_run(srv._dispatch_tool("delete", args, FakeContext(), retry))
+        asyncio_run(srv._dispatch_tool("file_delete", args, FakeContext(), retry))
     assert caught.value.payload["error"]["code"] == "audit_unavailable"
     assert calls == []
 
 
 def test_confirmation_form_names_destination_and_overwrite(tmp_path):
     srv, _ = make_server(tmp_path)
-    prompt = srv._confirmation_plan("move_file", {
+    prompt = srv._confirmation_plan("file_move", {
         "source_path": "/media/a", "destination_path": "/media/b", "overwrite": True,
     })
     assert "/media/a" in prompt and "/media/b" in prompt
@@ -305,7 +305,7 @@ def test_real_sdk_round_trip(tmp_path, approve):
         return types.ElicitResult(action="accept", content={"approve": approve})
     async def exercise():
         async with Client(srv._create_server(), mode="2026-07-28", elicitation_callback=collect) as client:
-            result = await client.call_tool("delete", {"path": "/media/x"})
+            result = await client.call_tool("file_delete", {"path": "/media/x"})
             assert client.protocol_version == "2026-07-28"
             assert result.is_error is (not approve)
     asyncio_run(exercise())
@@ -314,8 +314,8 @@ def test_real_sdk_round_trip(tmp_path, approve):
 
 
 @pytest.mark.parametrize("name,args", [
-    ("synology_container_project_update", {"name": "existing", "content": "services: {}"}),
-    ("synology_set_user", {"name": "alice", "password": "replacement"}),
+    ("container_project_update", {"name": "existing", "content": "services: {}"}),
+    ("user_update", {"name": "alice", "password": "replacement"}),
 ])
 def test_configuration_and_password_overwrites_require_confirmation(tmp_path, name, args):
     srv, calls = make_server(tmp_path)
@@ -334,13 +334,13 @@ def test_approval_cannot_follow_default_to_another_nas(tmp_path):
     srv, calls = make_server(tmp_path)
     srv.sessions = {"http://nas-a:5000": "a", "http://nas-b:5000": "b"}
     args = {"path": "/media/x"}
-    first = asyncio_run(srv._dispatch_tool("delete", args, FakeContext()))
+    first = asyncio_run(srv._dispatch_tool("file_delete", args, FakeContext()))
     assert "http://nas-a:5000" in first.input_requests["confirm"].params.message
     del srv.sessions["http://nas-a:5000"]
     retry = params(arguments=args, request_state=first.request_state,
                    input_responses={"confirm": {"action": "accept", "content": {"approve": True}}})
     with pytest.raises(ToolFailureError) as caught:
-        asyncio_run(srv._dispatch_tool("delete", args, FakeContext(), retry))
+        asyncio_run(srv._dispatch_tool("file_delete", args, FakeContext(), retry))
     assert caught.value.payload["error"]["code"] == "confirmation_invalid"
     assert calls == []
 
@@ -349,10 +349,10 @@ def test_approved_alias_is_removed_from_execution_arguments(tmp_path):
     srv, calls = make_server(tmp_path)
     srv.nas_name_map = {"primary": "http://nas.example:5000"}
     args = {"path": "/media/x", "nas_name": "primary"}
-    first = asyncio_run(srv._dispatch_tool("delete", args, FakeContext()))
+    first = asyncio_run(srv._dispatch_tool("file_delete", args, FakeContext()))
     retry = params(arguments=args, request_state=first.request_state,
                    input_responses={"confirm": {"action": "accept", "content": {"approve": True}}})
-    asyncio_run(srv._dispatch_tool("delete", args, FakeContext(), retry))
+    asyncio_run(srv._dispatch_tool("file_delete", args, FakeContext(), retry))
     assert calls == [{"path": "/media/x", "base_url": "http://nas.example:5000"}]
 
 
@@ -362,9 +362,9 @@ def test_structured_dsm_failure_is_audited_as_error(tmp_path):
     async def fail(arguments):
         return [types.TextContent(type="text", text=json.dumps(failure))]
     srv._register_tool(
-        ToolSpec("synology_status", "Status", {"type": "object"}, fail, READ_ONLY)
+        ToolSpec("session_status", "Status", {"type": "object"}, fail, READ_ONLY)
     )
-    asyncio_run(srv._dispatch_tool("synology_status", {}))
+    asyncio_run(srv._dispatch_tool("session_status", {}))
     last = audit_lines(tmp_path)[-1]
     assert last["outcome"] == "error"
     assert "105" in last["error"]
@@ -386,7 +386,7 @@ class TestDurationEncoding:
 
     def test_confirmation_request_has_no_duration(self, tmp_path):
         srv, _ = make_server(tmp_path)
-        asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, FakeContext(),
+        asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, FakeContext(),
                                        params(arguments={"path": "/media/x"})))
         entry = audit_lines(tmp_path)[-1]
         assert entry["outcome"] == "confirmation_requested"
@@ -395,19 +395,19 @@ class TestDurationEncoding:
     def test_confirmation_refusal_has_no_duration(self, tmp_path):
         srv, _ = make_server(tmp_path)
         ctx = FakeContext()
-        first = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx,
+        first = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx,
                                                params(arguments={"path": "/media/x"})))
         retry = params(arguments={"path": "/media/x"}, request_state=first.request_state,
                        input_responses={"confirm": {"action": "accept", "content": {"approve": False}}})
         with pytest.raises(ToolFailureError):
-            asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, retry))
+            asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, retry))
         entry = audit_lines(tmp_path)[-1]
         assert entry["outcome"] == "confirmation_declined"
         assert entry["duration_ms"] is None
 
     def test_unknown_tool_has_no_duration(self, tmp_path):
         srv, _ = make_server(tmp_path)
-        with pytest.raises(ValueError):
+        with pytest.raises(ToolFailureError):
             asyncio_run(srv._dispatch_tool("no_such_tool", {}))
         entry = audit_lines(tmp_path)[-1]
         assert entry["outcome"] == "unknown_tool"
@@ -419,7 +419,7 @@ class TestDurationEncoding:
         # the dispatch-time profile guard.
         srv.tool_profile = "no_destructive"
         with pytest.raises(ToolFailureError):
-            asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, FakeContext(),
+            asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, FakeContext(),
                                            params(arguments={"path": "/media/x"})))
         entry = audit_lines(tmp_path)[-1]
         assert entry["outcome"] == "rejected_by_profile"
@@ -433,16 +433,16 @@ class TestDurationEncoding:
 
         # The name has to be one the server actually strict-checks, or the
         # rejection path is never entered.
-        assert "synology_lun_create" in SynologyMCPServer._STRICT_ARG_TOOLS
+        assert "iscsi_lun_create" in SynologyMCPServer._STRICT_ARG_TOOLS
         srv._register_tool(
             ToolSpec(
-                "synology_lun_create", "Create a LUN",
+                "iscsi_lun_create", "Create a LUN",
                 {"type": "object", "properties": {"path": {"type": "string"}}},
                 handler, DESTRUCTIVE,
             )
         )
         with pytest.raises(ToolFailureError):
-            asyncio_run(srv._dispatch_tool("synology_lun_create", {"path": "/x", "bogus": 1}))
+            asyncio_run(srv._dispatch_tool("iscsi_lun_create", {"path": "/x", "bogus": 1}))
         entry = audit_lines(tmp_path)[-1]
         assert entry["outcome"] == "rejected_unknown_argument"
         assert entry["duration_ms"] is None
@@ -450,11 +450,11 @@ class TestDurationEncoding:
     def test_intent_is_null_and_the_completed_call_is_measured(self, tmp_path):
         srv, _ = make_server(tmp_path)
         ctx = FakeContext()
-        first = asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx,
+        first = asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx,
                                                params(arguments={"path": "/media/x"})))
         retry = params(arguments={"path": "/media/x"}, request_state=first.request_state,
                        input_responses={"confirm": {"action": "accept", "content": {"approve": True}}})
-        asyncio_run(srv._dispatch_tool("delete", {"path": "/media/x"}, ctx, retry))
+        asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, ctx, retry))
 
         entries = audit_lines(tmp_path)
         intent = [e for e in entries if e["event"] == "tool_intent"]

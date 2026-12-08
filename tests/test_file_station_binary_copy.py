@@ -290,7 +290,7 @@ def test_copy_rejects_directories(monkeypatch):
 
 HANDLER_CASES = [
     ("_handle_list_shares", {}, "list_shares", []),
-    ("_handle_list_directory", {"path": "/share"}, "list_directory", []),
+    ("_handle_list_directory", {"path": "/share"}, "list_directory_page", {}),
     ("_handle_get_file_info", {"path": "/share/a"}, "get_file_info", {}),
     ("_handle_search_files", {"path": "/share", "pattern": "a"}, "search_files", []),
     ("_handle_get_file_content", {"path": "/share/a"}, "get_file_content", "text"),
@@ -339,11 +339,11 @@ def test_copy_tool_schema():
     server = SynologyMCPServer()
     tools = {tool.name: tool for tool in server._get_tool_definitions()}
 
-    assert tools["copy_file"].input_schema["required"] == [
+    assert tools["file_copy"].input_schema["required"] == [
         "source_path",
         "destination_folder",
     ]
-    assert tools["get_file_content"].input_schema["properties"]["encoding"]["enum"] == [
+    assert tools["file_read"].input_schema["properties"]["encoding"]["enum"] == [
         "text",
         "base64",
     ]

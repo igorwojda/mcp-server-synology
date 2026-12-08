@@ -46,16 +46,16 @@ dependencies = [
     "filelock>=3.12",
     "pycryptodome",
     "requests",
-    "mcp>=2.2.0",
+    "mcp>=2.3.0",
     "python-dotenv",
     "websockets>=17.0.1",
 ]
 
 [project.urls]
-Homepage = "https://github.com/atom2ueki/mcp-server-synology"
-Repository = "https://github.com/atom2ueki/mcp-server-synology"
-Issues = "https://github.com/atom2ueki/mcp-server-synology/issues"
-Changelog = "https://github.com/atom2ueki/mcp-server-synology/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/igorwojda/mcp-server-synology"
+Repository = "https://github.com/igorwojda/mcp-server-synology"
+Issues = "https://github.com/igorwojda/mcp-server-synology/issues"
+Changelog = "https://github.com/igorwojda/mcp-server-synology/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = [
@@ -72,4 +72,4 @@ where = ["src"]
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["mcp_server", "config", "multiclient_bridge", "audit", "confirm", "tool_policy", "trash", "paths", "tool_safety"]
+py-modules = ["mcp_server", "config", "multiclient_bridge", "audit", "confirm", "tool_policy", "trash", "paths", "tool_safety", "tool_result"]

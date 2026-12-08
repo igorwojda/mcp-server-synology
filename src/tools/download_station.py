@@ -8,8 +8,9 @@ from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="ds_get_info",
-        description="Get Download Station information and settings",
+        name="download_info",
+        title="Download Station Info",
+        description="Get Download Station version and settings. Use it to check the package is installed and running before creating tasks.",
         schema={
             "type": "object",
             "properties": {
@@ -28,8 +29,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="ds_list_tasks",
-        description="List all download tasks in Download Station",
+        name="download_task_list",
+        title="List Download Tasks",
+        description="List Download Station tasks with their status. The task ids feed download_task_pause, download_task_resume and download_task_delete.",
         schema={
             "type": "object",
             "properties": {
@@ -56,8 +58,10 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="ds_create_task",
-        description="Create a new download task from URL or magnet link",
+        name="download_task_create",
+        title="Create Download Task",
+        open_world=True,
+        description="Start a download on the NAS from an HTTP(S)/FTP URL or a magnet link. The NAS fetches it itself; check progress with download_task_list.",
         schema={
             "type": "object",
             "properties": {
@@ -89,7 +93,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="ds_pause_tasks",
+        name="download_task_pause",
+        title="Pause Download Tasks",
+        idempotent=True,
         description="Pause one or more download tasks",
         schema={
             "type": "object",
@@ -114,7 +120,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="ds_resume_tasks",
+        name="download_task_resume",
+        title="Resume Download Tasks",
+        idempotent=True,
         description="Resume one or more paused download tasks",
         schema={
             "type": "object",
@@ -139,8 +147,9 @@ TOOLS = (
         annotations=ADDITIVE,
     ),
     ToolSpec(
-        name="ds_delete_tasks",
-        description="Delete one or more download tasks",
+        name="download_task_delete",
+        title="Delete Download Tasks",
+        description="Remove one or more Download Station tasks by task id (from download_task_list).",
         schema={
             "type": "object",
             "properties": {
@@ -168,7 +177,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="ds_get_statistics",
+        name="download_stats",
+        title="Download Station Statistics",
         description="Get Download Station download/upload statistics",
         schema={
             "type": "object",
@@ -188,7 +198,8 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="ds_list_downloaded_files",
+        name="download_file_list",
+        title="List Downloaded Files",
         description="List files in the Download Station destination folder",
         schema={
             "type": "object",

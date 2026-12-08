@@ -8,7 +8,8 @@ from tools._common import DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
-        name="synology_nfs_status",
+        name="nfs_status",
+        title="NFS Service Status",
         description="Get NFS service status and configuration (enabled/disabled, NFSv4 settings)",
         schema={
             "type": "object",
@@ -29,7 +30,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_nfs_enable",
+        name="nfs_set",
+        title="Enable or Disable NFS",
+        idempotent=True,
         description="Enable or disable the NFS file service on the Synology NAS",
         schema={
             "type": "object",
@@ -57,7 +60,8 @@ TOOLS = (
         annotations=DESTRUCTIVE,
     ),
     ToolSpec(
-        name="synology_nfs_list_shares",
+        name="nfs_share_list",
+        title="List NFS Share Permissions",
         description="List all shared folders with their NFS access permissions",
         schema={
             "type": "object",
@@ -78,7 +82,9 @@ TOOLS = (
         annotations=READ_ONLY,
     ),
     ToolSpec(
-        name="synology_nfs_set_permission",
+        name="nfs_share_permission_set",
+        title="Set NFS Share Permission",
+        idempotent=True,
         description="Set NFS client access permissions on a shared folder (IP/subnet, read/write, squash options)",
         schema={
             "type": "object",

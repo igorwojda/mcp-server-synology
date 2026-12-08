@@ -8,7 +8,7 @@ dynamic escalations the hints cannot express:
 
 * `overwrite: true` on a file tool turns a copy/move/create into a destructive
   call (it replaces existing data);
-* a `password` argument on `synology_set_user` does the same.
+* a `password` argument on `user_update` does the same.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class Risk(str, Enum):
     DESTRUCTIVE = "destructive"  # removes, overwrites or replaces data; may be unrecoverable
 
 
-_OVERWRITE_TOOLS = frozenset({"create_file", "copy_file", "move_file"})
+_OVERWRITE_TOOLS = frozenset({"file_create", "file_copy", "file_move", "archive_extract"})
 
 
 def risk_for(
@@ -45,12 +45,12 @@ def risk_for(
         return Risk.DESTRUCTIVE
     if annotations is None:
         return Risk.DESTRUCTIVE
-    if tool_name == "synology_set_user" and "password" in (arguments or {}):
+    if tool_name == "user_update" and "password" in (arguments or {}):
         return Risk.DESTRUCTIVE
     # Without confirm=true the install tool only runs DSM's own pre-install
     # checks and changes nothing; gating that read-only dry run would block
     # legacy clients from ever seeing why an install is refused.
-    if tool_name == "synology_dsm_update_install" and (arguments or {}).get("confirm") is not True:
+    if tool_name == "dsm_update_install" and (arguments or {}).get("confirm") is not True:
         return Risk.READ
     if annotations.read_only_hint:
         return Risk.READ
