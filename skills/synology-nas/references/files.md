@@ -67,7 +67,9 @@ folder_create(folder_path="/volume1/projects", name="2026/q2/budgets", force_par
 - **`file_delete` is recursive on directories.** It auto-detects file vs. directory. Confirm with the user before deleting anything that looks like a folder, especially if it's not empty.
 - **Overwrite is opt-in.** `file_create`, `file_move` and `file_copy` default `overwrite: false`. If the user says "replace the existing one", set `overwrite: true` explicitly — don't silently fail and retry.
 - **A server-side copy is not a database snapshot.** `file_copy` is byte-correct after completion, but a live SQLite database can change while it is copied. Use SQLite's online backup mechanism when consistency matters.
-- **Confirmation is required for deletion and overwrites.** Use the client's MCP 2026-07-28 confirmation form; unsupported clients are refused. Existing `confirm: true` flags on other tools are additional intent checks, not approval evidence.
+- **Confirmation is required for deletion and overwrites.** The user approves each one in the client's confirmation form; clients without form support are refused. `confirm: true` flags on other tools are an intent check, not the approval.
+- **A slow copy, move or delete is not stopped.** After 5 minutes the call returns `operation_still_running` and the task keeps going on the NAS. Check both paths with `file_info`; do not repeat the call.
+- **`file_create` without `overwrite` refuses an existing file** (`already_exists`).
 - **Trash is probed, not assumed.** `file_delete` tries a same-share MCP trash folder independently of DSM Recycle Bin. `auto` may permanently delete when trash setup is unavailable; `always` requires trash; `never` deletes directly. Inspect `soft_delete` and record `trash_path` and `original_path`. Once a move is attempted, a failure stops deletion. Share roots and traversal paths are refused in every mode.
 - **Case sensitivity** depends on the underlying filesystem (Btrfs/ext4 are case-sensitive, eCryptfs may differ). Don't assume.
 - **Path encoding**: paths with spaces, accents, or non-ASCII characters work fine; just pass them as-is in the JSON. Don't URL-encode.

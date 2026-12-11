@@ -99,7 +99,7 @@ docker compose -f docker-compose.http.yml up -d --build   # Streamable HTTP
 
 For a local client, use `docker compose -f /path/to/mcp-server-synology/docker-compose.yml run --rm synology-mcp` as the command. The compose files mount `~/.config/synology-mcp` into the container. Images for `linux/amd64` and `linux/arm64` are published to `ghcr.io/igorwojda/mcp-server-synology` on each release.
 
-**With Xiaozhi:** set `ENABLE_XIAOZHI=true` and the server serves Xiaozhi over WebSocket next to stdio. See [docs/xiaozhi.md](docs/xiaozhi.md).
+**With Xiaozhi:** set `ENABLE_XIAOZHI=true` and `XIAOZHI_TOKEN` (or `xiaozhi` in settings.json) and the server serves Xiaozhi over a `wss://` WebSocket next to stdio. See [docs/xiaozhi.md](docs/xiaozhi.md).
 
 ## 🛠️ What it can do
 
@@ -123,11 +123,13 @@ File Station paths are share-relative: `/photo/2024`, not `/volume1/photo/2024`.
 
 ## 🛡️ Safety
 
-- **Confirmation.** Destructive calls (deletes, overwrites, public sharing links, password changes) return a confirmation form first; your client shows it and retries once you agree. Clients that can't show the form get `confirmation_required` instead.
+- **Confirmation.** Destructive calls (deletes, overwrites, public sharing links, password changes, and anything that grants access: new users, admin group membership, reverse-proxy entries, iSCSI targets, auto-block exemptions) show you a form that says what will happen, and run only after you approve. Clients that can't show a form get `confirmation_required` and nothing runs.
+- **Strict arguments.** A call with an argument the tool doesn't declare, or of the wrong type, is refused before it reaches the NAS.
 - **Trash.** `file_delete` moves files to `<share>/#trash/<date>/` when it can, so a mistake is recoverable.
 - **Audit log.** Every call is appended to `logs/audit.jsonl` with secrets masked. A destructive call that can't be logged is refused.
 - **Write roots.** `MCP_FILESTATION_WRITE_PATHS=/volume1/media` confines File Station writes to those folders.
-- **Profiles.** `MCP_TOOL_PROFILE=read_only` or `no_destructive` removes tools from the catalog; `MCP_DISABLED_TOOL_DOMAINS=container,nfs` removes whole areas.
+- **Profiles.** `MCP_TOOL_PROFILE=read_only` or `no_destructive` removes tools from the catalog; `MCP_DISABLED_TOOL_DOMAINS=container,nfs` removes whole areas. A misspelled safety setting stops the server instead of falling back to `full`.
+- **HTTP token.** `MCP_HTTP_TOKEN` makes the HTTP endpoint require `Authorization: Bearer <token>`.
 
 Details, settings and caveats (including why Container Manager inventory calls are expensive): [docs/safety.md](docs/safety.md).
 
@@ -152,7 +154,7 @@ Every field, the `.env` fallback, Windows file permissions and the 2FA steps: [d
 
 What a client gets:
 
-- **Results** as one JSON object, twice: `structuredContent` for code, and JSON text for the model wrapped in `<untrusted-data>` tags, because it carries NAS-written strings. Lists come back under `items`.
+- **Results** as one JSON object, twice: `structuredContent`, which starts with an `untrusted_data_notice`, and JSON text wrapped in `<untrusted-data>` tags, because both carry NAS-written strings. Lists come back under `items`.
 - **Failures** with `isError: true` and `{"success": false, "error": {"code": "...", "message": "..."}}`, for example `authentication_failed`, `path_outside_roots`, `confirmation_required`.
 - **No `outputSchema`.** DSM payloads differ by API and DSM version, so the only schema true for every tool is "an object"; declaring it on every tool would cost tokens and tell the model nothing.
 

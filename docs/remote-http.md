@@ -78,6 +78,16 @@ In Claude Desktop (or any MCP client that supports remote connectors), add a cus
 https://synology-mcp.example.com/mcp
 ```
 
+## Require a token
+
+Anyone who reaches the endpoint can run every tool with the NAS credentials. Set a long random token and the server refuses any request without it (`401`):
+
+```bash
+MCP_HTTP_TOKEN=$(openssl rand -hex 32)
+```
+
+Clients send it as a header, for example `claude mcp add --transport http synology https://synology-mcp.example.com/mcp --header "Authorization: Bearer <token>"`. The server logs a warning at startup when it binds to anything but loopback without a token.
+
 The path is whatever `MCP_HTTP_PATH` is set to (default `/mcp`). No `command`, no `args`, no local Python — just a URL.
 
 ## Security

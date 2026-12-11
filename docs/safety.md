@@ -20,14 +20,40 @@ At `initialize` the server also returns **instructions** for the model (`SERVER_
 
 ## Destructive calls need confirmation
 
-A destructive call, including `file_create`, `file_copy`, or `file_move` with `overwrite: true`, first returns an MCP `2026-07-28` `InputRequiredResult` with a confirmation form and HMAC-signed `requestState`. The client collects consent and retries the exact call. State has a fresh nonce, expires, is consumed atomically once, and is invalidated by a server restart.
+A tool is **destructive** when it deletes, overwrites, renames or replaces data or config, interrupts a running service, or takes away access, and also when it **grants access or weakens security**: `user_create`, `group_member_add`, `autoblock_allow_add`, `reverse_proxy_create`, `iscsi_target_create` and `iscsi_target_map_luns`. Those are the writes an injected instruction would aim for. `file_create`, `file_copy`, `file_move` and `user_update` are always destructive; `archive_extract` becomes destructive with `overwrite: true`.
 
-Clients without this protocol and form capability receive `confirmation_required`; there is no model-callable token issuer or legacy approval fallback. `MCP_CONFIRM=off` explicitly disables the gate. Audit records carry `confirmation: round-trip | none`. The client's UI is responsible for human consent: a server cannot distinguish an actual human response from a client that automatically accepts forms.
+Every destructive call goes through the same checks, in order:
+
+1. **Arguments.** An argument the tool does not declare is refused (`unknown_argument`), and so is one that breaks the tool's JSON schema (`invalid_argument`), for example `"false"` where a boolean belongs. Nothing reaches a handler with arguments it would read differently from the schema.
+2. **`confirm: true`.** Tools that declare `confirm` refuse a call without it (`confirm_flag_required`). The model sets it only when the user asked for the change.
+3. **The user approves.** The server sends a form that names the tool, says in one line what it will do (for example "Deletes the LUN and everything stored on it. This cannot be undone." or, for `group_member_add` to `administrators`, that the user gets full control of the NAS), and lists the arguments. Secrets are masked; file content is shown up to 1,500 characters with its size and SHA-256; invisible control characters are shown escaped, so a crafted path cannot hide what it is.
+   - **MCP `2026-07-28` clients** get an `InputRequiredResult` with HMAC-signed `requestState`. The client collects consent and retries the exact call. State has a fresh nonce, expires, is consumed once, and does not survive a restart.
+   - **Earlier clients** (`2025-11-25` and before) that declare form elicitation get an `elicitation/create` request during the call. It times out after `MCP_CONFIRM_TTL_SECONDS`.
+   - **Clients that can do neither** get `confirmation_required`, and nothing runs. There is no model-callable token and no fallback.
+4. **Audit pre-flight** (below), then the call.
+
+A declined form returns `confirmation_declined`; a dismissed one returns `confirmation_cancelled`. Neither changes anything. Audit records carry `confirmation: round-trip | elicitation | none`.
+
+The client's UI is responsible for the human part: a server cannot tell a person's answer from a client that accepts forms automatically. In Claude Code, keep destructive tools on "ask" rather than "always allow" so the client's own prompt stays in front of them as well.
+
+`MCP_CONFIRM=off` turns the form off, so destructive tools run without asking anyone; the server logs a warning at startup when it is set. Use it only for unattended automation you trust, and combine it with `MCP_TOOL_PROFILE` or write roots.
 
 ```json
 {"event":"tool_call","tool":"file_delete","risk":"destructive",
  "target":"/media/library/a.mkv","outcome":"ok","confirmation":"round-trip"}
 ```
+
+### Error codes an agent sees
+
+| Code | Meaning |
+|---|---|
+| `unknown_argument`, `invalid_argument` | The call does not match the tool's schema. Nothing ran. |
+| `confirm_flag_required` | `confirm: true` missing. Nothing ran. |
+| `confirmation_required` | The client cannot show a confirmation form. Nothing ran. |
+| `confirmation_declined`, `confirmation_cancelled` | The user said no, or dismissed the form. Nothing ran. |
+| `path_outside_roots` | A File Station write outside `MCP_FILESTATION_WRITE_PATHS`. Nothing ran. |
+| `operation_still_running` | A copy, move or delete is still running on the NAS after 5 minutes. It was **not** stopped; check the paths before doing anything else. |
+| `already_exists`, `not_found`, `permission_denied`, `timeout` | What DSM or the file system reported. |
 
 ## Confining File Station writes
 
@@ -48,11 +74,11 @@ MCP_FILESTATION_WRITE_PATHS=/volume1/media,/volume1/backups
 }
 ```
 
-It applies to `folder_create`, `file_create`, `file_copy`, `file_move`, `file_rename` and `file_delete`; with file copies only the destination is checked, while a move checks both ends because removing the source is a write too. A structurally valid path outside the list fails with `path_outside_roots` before any NAS call. Roots are canonicalized at startup and a malformed entry aborts startup rather than silently widening access; leaving the setting empty keeps today's behaviour. Independently of the list, a write whose target is a share, volume or filesystem root is always refused.
+It applies to `folder_create`, `file_create`, `file_copy`, `file_move`, `file_rename`, `file_delete`, `archive_extract` and `archive_compress`; with file copies only the destination is checked, while a move checks both ends because removing the source is a write too. A structurally valid path outside the list fails with `path_outside_roots` before any NAS call. Roots are canonicalized at startup and a malformed entry aborts startup rather than silently widening access; leaving the setting empty keeps today's behaviour. Independently of the list, a write whose target is a share, volume or filesystem root is always refused.
 
 ## Least privilege: tool profiles
 
-`MCP_TOOL_PROFILE` decides which tools exist at all: `full` (default), `no_destructive` (read-only + additive only) or `read_only`. Dispatch applies the profile a second time: a listed additive tool that a call's arguments make destructive is refused before confirmation. No shipped tool has that shape today — every tool `risk_for` can escalate is withheld at registration — so this guards future tools rather than changing any current one. Filtering happens at registration, so a withheld tool is not listed and cannot be called — stronger than a client-side deny list, and useful when an agent should monitor a NAS without changing it. The startup log names the profile and the number of withheld tools, split by which filter withheld them (`MCP_TOOL_PROFILE` or `MCP_DISABLED_TOOL_DOMAINS`), so `full` with a domain disabled does not read as a contradiction. Session tools (`session_login`/`session_logout`) stay available in every profile: they change no NAS data and are the only way to read anything when auto-login is off.
+`MCP_TOOL_PROFILE` decides which tools exist at all: `full` (default), `no_destructive` (read-only + additive only) or `read_only`. Dispatch applies the profile a second time: a listed additive tool that a call's arguments make destructive (today `archive_extract` with `overwrite: true`) is refused under `no_destructive` before anything else runs. Filtering happens at registration, so a withheld tool is not listed and cannot be called — stronger than a client-side deny list, and useful when an agent should monitor a NAS without changing it. The startup log names the profile and the number of withheld tools, split by which filter withheld them (`MCP_TOOL_PROFILE` or `MCP_DISABLED_TOOL_DOMAINS`), so `full` with a domain disabled does not read as a contradiction. Session tools (`session_login`/`session_logout`) stay available in every profile: they change no NAS data and are the only way to read anything when auto-login is off.
 
 **`MCP_DISABLED_TOOL_DOMAINS`** drops whole domains of tools from the catalog, for a deployment that manages part of the NAS another way and does not want the client able to reach it at all. Values are `tools/<domain>.py` module names, comma-separated:
 
@@ -112,10 +138,10 @@ This is **not** DSM's Recycle Bin and does not require it to be enabled. Share r
 | `MCP_AUDIT_LOG` | `logs/audit.jsonl` | Trail path (`./logs` is mounted in Docker) |
 | `MCP_AUDIT_MAX_BYTES` | `10485760` | Rotate at this size (`0` disables rotation) |
 | `MCP_AUDIT_KEEP` | `5` | Rotated files to keep |
-| `MCP_CONFIRM` | `mrtr` | `mrtr` or `off` |
+| `MCP_CONFIRM` | `mrtr` | `mrtr` (ask the user) or `off` (never ask; logged as a warning). Any other value stops the server. |
 | `MCP_CONFIRM_TTL_SECONDS` | `300` | Confirmation state lifetime |
 | `MCP_CONFIRM_SECRET` | — | HMAC key; otherwise generated once at `logs/.confirm-secret` |
-| `MCP_TRASH` | `auto` | `auto`, `always`, or `never` |
+| `MCP_TRASH` | `auto` | `auto`, `always`, or `never`. Any other value stops the server. |
 | `MCP_TRASH_DIR` | `#trash` | Folder under the share, or an absolute `{share}` template |
 
 The same settings can live in `settings.json` under `server.audit` (`enabled`, `path`, `max_bytes`, `keep`), `server.confirm` (`mode`, `ttl_seconds`) and `server.trash` (`mode`, `dir`).

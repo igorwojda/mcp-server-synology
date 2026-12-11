@@ -14,6 +14,26 @@ This release redesigns the tool API; there are no compatibility aliases.
   login/logout failures (`authentication_failed`, `logout_failed`, `invalid_base_url`), unknown
   tools (`unknown_tool`) and unexpected exceptions (`internal_error`).
 - **Requires `mcp>=2.3.0`**, the SDK release that serves MCP `2026-07-28`.
+- **Six access-granting tools now ask the user first**: `user_create`, `group_member_add`,
+  `autoblock_allow_add`, `reverse_proxy_create`, `iscsi_target_create` and `iscsi_target_map_luns`
+  are classified destructive. They are the writes a prompt injection would aim for. They are
+  withheld under `MCP_TOOL_PROFILE=no_destructive`.
+- **Every call is checked against its tool's schema.** An undeclared argument returns
+  `unknown_argument`; a wrong type (`"false"` for a boolean, `"10"` for an integer) returns
+  `invalid_argument`. Before, a string `"false"` could be read as true by a handler.
+- **An unknown `MCP_TOOL_PROFILE`, `MCP_CONFIRM` or `MCP_TRASH` value stops the server.** A typo
+  such as `MCP_TOOL_PROFILE=readonly` used to fall back to `full`. `read-only` (hyphen) is accepted.
+- **`.env` is no longer read from the working directory**, only from the checkout and
+  `~/.config/synology-mcp/.env`. MCP clients start the server inside the open project, whose
+  `.env` could turn confirmation off.
+- **`structuredContent` starts with an `untrusted_data_notice` key.** Some clients (Claude Code
+  among them) give the model only `structuredContent`, which skipped the untrusted-data fence.
+- **`download_info`, `download_task_list` and `download_stats` report DSM failures as errors.**
+  They used to return made-up data: `is_manager: true`, an empty task list, zero speeds.
+- **`session_login` only logs in to configured NAS URLs** when settings.json lists any
+  (`unknown_nas` otherwise), so a URL from a document cannot collect the password.
+- **`pycryptodome` is no longer a dependency** (nothing imported it); `jsonschema` is now a direct
+  one. `mcp` is capped below 3.
 
 ### Added
 - **MCP `2026-07-28`** on stdio and Streamable HTTP: `server/discover`, no handshake, per-request
@@ -42,6 +62,24 @@ This release redesigns the tool API; there are no compatibility aliases.
   - `file_list` gained `offset`, `limit`, `sort_by`, `sort_direction`, `pattern` and `filetype`,
     and reports `total` so large folders can be paged.
 
+- **Confirmation for handshake-era clients.** Clients on `2025-11-25` or earlier that support form
+  elicitation now get the confirmation form through `elicitation/create` instead of a refusal.
+  It times out after `MCP_CONFIRM_TTL_SECONDS`. Audit records `confirmation: elicitation`.
+- **The confirmation form says what will happen**: one line per destructive tool ("Deletes the LUN
+  and everything stored on it", "the user gets full control of the NAS" for `administrators`,
+  "never expires" for a sharing link without an expiry), the first 1,500 characters of file
+  content, and invisible control characters shown escaped.
+- **New error codes**: `confirm_flag_required` (refused before the form), `confirmation_cancelled`
+  (form dismissed), `invalid_argument`, `unknown_nas`, `operation_still_running`, and typed codes
+  for exceptions (`already_exists`, `not_found`, `permission_denied`, `timeout`).
+- **`MCP_HTTP_TOKEN`** (or `server.http.token`): the HTTP endpoint then requires
+  `Authorization: Bearer <token>`. The server warns when it binds to a non-loopback address
+  without one.
+- **`health_summary` lists the sections it could not read** under `unavailable`, instead of
+  leaving them out.
+- **`ENABLE_XIAOZHI`, `XIAOZHI_TOKEN` and `XIAOZHI_MCP_ENDPOINT` work** as documented; before,
+  only settings.json could enable the bridge.
+
 ### Changed
 - **README rewritten** as a short guide: quick start, client setup, what it can do, safety, configuration. Reference material moved to `docs/` (`tools.md`, `safety.md`, `configuration.md`, `remote-http.md`, `xiaozhi.md`). Install instructions use Git, because the `mcp-server-synology` PyPI package is the upstream project.
 - **Project links point to [igorwojda/mcp-server-synology](https://github.com/igorwojda/mcp-server-synology)**:
@@ -56,12 +94,39 @@ This release redesigns the tool API; there are no compatibility aliases.
   name, version, title, instructions and capabilities.
 - **One result renderer** (`src/tool_result.py`) for stdio, HTTP and the Xiaozhi bridge.
 - README: Codeium section renamed to Windsurf; architecture tree updated to the current layout.
+- **Handlers no longer block the event loop.** Every DSM call runs in a worker thread, so one slow
+  NAS call does not stall other requests, pings or cancellation.
+- **Logs mask secrets.** A filter masks session ids, passwords and tokens in every log line and
+  traceback, and `urllib3` request lines (which carry the login password) are never logged.
+  `MCP_CONFIRM=off` logs a warning at startup.
+- **The Xiaozhi bridge requires `wss://`** and no longer logs the endpoint's query string.
+- **`pytest.ini` is read.** Its section was `[tool:pytest]`, which pytest ignores in that file.
 
 ### Fixed
 - **`container_registry_tags`** advertised a `tag` argument it ignored and hid the
   `offset`/`limit` it reads. The schema now matches the handler.
 - **`container_image_list`** now exposes the `offset`/`limit` pagination its handler already supported.
 - **Tool descriptions and messages said `secrets.json`**; the file is `settings.json`.
+- **A copy, move or delete that outlives the 5-minute wait is no longer stopped half way**, which
+  left a partial tree. It is reported as `operation_still_running` and keeps running on the NAS.
+- **`file_create` with `overwrite: false` on an existing file** reported success and wrote
+  nothing. It now returns `already_exists`.
+- **`file_read` of a `.json` file** failed as a DSM error: the download asked DSM to choose a
+  Content-Type from the extension.
+- **File Station re-logs in on session codes 106 and 107**, not only 119.
+- **Background tasks** (folder size, MD5, archives) are stopped on any failure, a task that
+  finished with an error is reported as one, and a finished task without a result is an error.
+- **Logging in again after `session_logout`** failed for a `nas_name`; the stale URL mapping was
+  reused.
+- **`download_task_list` ignored `offset` and `limit`**, and fell back to API v1 when an error
+  code merely contained "102" or "104".
+- **`download_task_delete`** described `force_complete` as deleting completed tasks. It moves an
+  unfinished task's partial files to the destination.
+- **Container tools read arguments their schemas did not declare** (`container_delete` `force`
+  and `preserve_profile`, `container_project_update` service-portal fields,
+  `container_image_list` `show_dsm`). The schemas now declare them.
+- **Session ids could reach the client** in failure messages and audit errors from request
+  libraries; both are now scrubbed.
 
 ## [1.10.0] - 2026-12-07
 

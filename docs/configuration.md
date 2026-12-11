@@ -11,6 +11,8 @@
 
 The single-NAS fallback. `settings.json` (next section) takes priority and supports several NAS units.
 
+A `.env` file is read from the checkout (next to `main.py`) or from `~/.config/synology-mcp/.env`, never from the working directory: MCP clients start the server inside whatever project is open, and a `.env` there must not be able to turn confirmation off.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SYNOLOGY_URL` | Yes* | - | NAS base URL (e.g., `http://192.168.1.100:5000`) |
@@ -21,7 +23,9 @@ The single-NAS fallback. `settings.json` (next section) takes priority and suppo
 | `DEBUG` | No | `false` | Enable debug logging |
 | `ENABLE_XIAOZHI` | No | `false` | Enable Xiaozhi WebSocket bridge |
 | `XIAOZHI_TOKEN` | Xiaozhi only | - | Authentication token for Xiaozhi |
-| `XIAOZHI_MCP_ENDPOINT` | No | `wss://api.xiaozhi.me/mcp/` | Xiaozhi WebSocket endpoint |
+| `XIAOZHI_MCP_ENDPOINT` | No | `wss://api.xiaozhi.me/mcp/` | Xiaozhi WebSocket endpoint; must be `wss://` |
+| `MCP_HTTP_TOKEN` | No | - | With `MCP_HTTP=true`: every request must send `Authorization: Bearer <token>` (also `server.http.token` in settings.json) |
+| `LOG_LEVEL` | No | `INFO` | Log level. Session ids, passwords and tokens in log lines are masked; `urllib3` request lines are never logged |
 
 *Required for auto-login and default operations
 
