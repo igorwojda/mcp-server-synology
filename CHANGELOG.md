@@ -30,8 +30,8 @@ This release redesigns the tool API; there are no compatibility aliases.
   among them) give the model only `structuredContent`, which skipped the untrusted-data fence.
 - **`download_info`, `download_task_list` and `download_stats` report DSM failures as errors.**
   They used to return made-up data: `is_manager: true`, an empty task list, zero speeds.
-- **`session_login` only logs in to configured NAS URLs** when settings.json lists any
-  (`unknown_nas` otherwise), so a URL from a document cannot collect the password.
+- **`session_login` only logs in to configured NAS URLs** when any NAS is configured (settings.json
+  or `SYNOLOGY_URL`; `unknown_nas` otherwise), so a URL from a document cannot collect the password.
 - **`pycryptodome` is no longer a dependency** (nothing imported it); `jsonschema` is now a direct
   one. `mcp` is capped below 3.
 
@@ -71,7 +71,8 @@ This release redesigns the tool API; there are no compatibility aliases.
   content, and invisible control characters shown escaped.
 - **New error codes**: `confirm_flag_required` (refused before the form), `confirmation_cancelled`
   (form dismissed), `invalid_argument`, `unknown_nas`, `operation_still_running`, and typed codes
-  for exceptions (`already_exists`, `not_found`, `permission_denied`, `timeout`).
+  for exceptions (`already_exists`, `not_found`, `permission_denied`, `timeout`,
+  `invalid_response` for a reply that is not JSON).
 - **`MCP_HTTP_TOKEN`** (or `server.http.token`): the HTTP endpoint then requires
   `Authorization: Bearer <token>`. The server warns when it binds to a non-loopback address
   without one.
@@ -107,15 +108,19 @@ This release redesigns the tool API; there are no compatibility aliases.
   `offset`/`limit` it reads. The schema now matches the handler.
 - **`container_image_list`** now exposes the `offset`/`limit` pagination its handler already supported.
 - **Tool descriptions and messages said `secrets.json`**; the file is `settings.json`.
-- **A copy, move or delete that outlives the 5-minute wait is no longer stopped half way**, which
-  left a partial tree. It is reported as `operation_still_running` and keeps running on the NAS.
+- **A copy, move, delete, extract or compress that outlives its wait is no longer stopped half
+  way**, which left a partial tree. It is reported as `operation_still_running` and keeps running on
+  the NAS. Folder size and MD5, which only read, are still stopped.
 - **`file_create` with `overwrite: false` on an existing file** reported success and wrote
   nothing. It now returns `already_exists`.
 - **`file_read` of a `.json` file** failed as a DSM error: the download asked DSM to choose a
   Content-Type from the extension.
 - **File Station re-logs in on session codes 106 and 107**, not only 119.
-- **Background tasks** (folder size, MD5, archives) are stopped on any failure, a task that
-  finished with an error is reported as one, and a finished task without a result is an error.
+- **Background tasks**: folder size and MD5 are stopped on any failure, a task that finished with
+  an error is reported as one, and a finished task without a result is an error.
+- **`session_logout` takes `nas_name`**, as documented; its schema only declared `base_url`.
+- **`health_summary` with no readable section is an error**, not an empty success.
+- **Two `session_login` calls to one NAS no longer interleave** on the shared login state.
 - **Logging in again after `session_logout`** failed for a `nas_name`; the stale URL mapping was
   reused.
 - **`download_task_list` ignored `offset` and `limit`**, and fell back to API v1 when an error

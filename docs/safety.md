@@ -47,13 +47,14 @@ The client's UI is responsible for the human part: a server cannot tell a person
 
 | Code | Meaning |
 |---|---|
-| `unknown_argument`, `invalid_argument` | The call does not match the tool's schema. Nothing ran. |
+| `unknown_argument` | An argument the tool does not declare. Nothing ran. |
+| `invalid_argument` | The call does not match the tool's schema (nothing ran), or the tool rejected a value before acting. |
 | `confirm_flag_required` | `confirm: true` missing. Nothing ran. |
 | `confirmation_required` | The client cannot show a confirmation form. Nothing ran. |
 | `confirmation_declined`, `confirmation_cancelled` | The user said no, or dismissed the form. Nothing ran. |
 | `path_outside_roots` | A File Station write outside `MCP_FILESTATION_WRITE_PATHS`. Nothing ran. |
-| `operation_still_running` | A copy, move or delete is still running on the NAS after 5 minutes. It was **not** stopped; check the paths before doing anything else. |
-| `already_exists`, `not_found`, `permission_denied`, `timeout` | What DSM or the file system reported. |
+| `operation_still_running` | A copy, move, delete (also the move into the trash), extract or compress is still running on the NAS after its wait. It was **not** stopped; check the paths before doing anything else. |
+| `already_exists`, `not_found`, `permission_denied`, `timeout`, `invalid_response` | What DSM or the file system reported; `invalid_response` means the reply was not JSON. |
 
 ## Confining File Station writes
 

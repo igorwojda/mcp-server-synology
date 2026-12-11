@@ -129,6 +129,9 @@ def failure_result(payload: dict) -> types.CallToolResult:
 #: Everything else is `internal_error`. An exception class may also carry its
 #: own `code` attribute (e.g. `TaskStillRunningError`).
 _EXCEPTION_CODES: tuple[tuple[type[BaseException], str], ...] = (
+    # Before ValueError, which it subclasses: a reply that is not JSON is the
+    # NAS's (or a proxy's) fault, not the caller's, and may arrive mid-task.
+    (json.JSONDecodeError, "invalid_response"),
     (FileExistsError, "already_exists"),
     (FileNotFoundError, "not_found"),
     (PermissionError, "permission_denied"),

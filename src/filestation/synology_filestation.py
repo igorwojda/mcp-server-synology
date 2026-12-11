@@ -602,13 +602,17 @@ class SynologyFileStation:
         version: str,
         start_params: Dict[str, Any],
         timeout: float,
+        *,
+        writes: bool = False,
     ) -> Dict[str, Any]:
         """Start a non-blocking File Station task and poll it to the end.
 
         The guide's pattern for DirSize, MD5, Extract and Compress: `start`
-        returns a taskid, `status` reports `finished`, `stop` cancels. A task
-        still running at the deadline is stopped, so it does not keep working
-        on the NAS after the caller gave up.
+        returns a taskid, `status` reports `finished`, `stop` cancels. A read
+        (DirSize, MD5) still running when the caller gives up is stopped, so
+        it does not keep working on the NAS. A task that `writes` (Extract,
+        Compress) is left running and reported as `TaskStillRunningError`:
+        stopping it half way leaves a half-written tree.
         """
         started = self._make_request(api, version, "start", **start_params)
         task_id = started.get("taskid")
@@ -625,18 +629,25 @@ class SynologyFileStation:
                         raise Exception(f"{api} failed: {status['error']}")
                     return status
                 if time.monotonic() >= deadline:
+                    if writes:
+                        raise TaskStillRunningError(
+                            f"{api} is still running after {timeout:.0f}s (task {task_id}). "
+                            "It was not stopped. Check the destination before doing "
+                            "anything else; do not repeat the call."
+                        )
                     raise TimeoutError(
                         f"{api} did not finish within {timeout:.0f}s and was stopped"
                     )
                 time.sleep(self.TASK_POLL_INTERVAL)
         except BaseException:
-            # Stop on every way out -- deadline, a failed poll, cancellation --
-            # so the task does not keep working on the NAS after the caller
+            # A read is stopped on every way out -- deadline, a failed poll,
+            # cancellation -- so it does not keep working after the caller
             # was told it failed. Best effort; the original error is reported.
-            try:
-                self._make_request(api, version, "stop", taskid=quoted)
-            except Exception:
-                pass
+            if not writes:
+                try:
+                    self._make_request(api, version, "stop", taskid=quoted)
+                except Exception:
+                    pass
             raise
 
     def folder_size(self, paths: List[str], timeout: float = 300.0) -> Dict[str, Any]:
@@ -707,7 +718,7 @@ class SynologyFileStation:
         }
         if password:
             params["password"] = json.dumps(password)
-        self._run_task("SYNO.FileStation.Extract", "2", params, timeout)
+        self._run_task("SYNO.FileStation.Extract", "2", params, timeout, writes=True)
         return {"success": True, "file_path": source, "dest_folder_path": dest}
 
     def archive_compress(
@@ -741,7 +752,7 @@ class SynologyFileStation:
         }
         if password:
             params["password"] = json.dumps(password)
-        self._run_task("SYNO.FileStation.Compress", "3", params, timeout)
+        self._run_task("SYNO.FileStation.Compress", "3", params, timeout, writes=True)
         return {"success": True, "paths": sources, "dest_file_path": dest}
 
     def thumbnail(self, path: str, size: str = "medium") -> Dict[str, Any]:

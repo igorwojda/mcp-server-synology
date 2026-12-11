@@ -198,3 +198,47 @@ def test_enable_xiaozhi_env_var_is_read(monkeypatch):
 
     assert cfg.xiaozhi_enabled is True
     assert cfg.xiaozhi_token == "tok"
+
+
+def test_a_lowercase_bearer_scheme_is_accepted():
+    from mcp_server import BearerTokenGate
+
+    gate = BearerTokenGate(None, "s3cret")
+
+    assert gate._authorized(b"bearer s3cret")
+    assert not gate._authorized(b"bearer s3cret-and-more")
+    assert not gate._authorized(b"Basic s3cret")
+
+
+def test_concurrent_logins_to_one_nas_do_not_interleave(monkeypatch):
+    import threading
+    import time as time_module
+
+    monkeypatch.setattr(mcp_server.config, "nas_configs", {})
+    monkeypatch.setattr(mcp_server.config, "synology_url", None)
+    server = SynologyMCPServer()
+    active = []
+    overlap = []
+    guard = threading.Lock()
+
+    def login(*args, **kwargs):
+        with guard:
+            active.append(1)
+            overlap.append(len(active))
+        time_module.sleep(0.05)
+        with guard:
+            active.pop()
+        return {"success": True, "data": {"sid": "S" * 20}}
+
+    auth = MagicMock()
+    auth.login.side_effect = login
+    server.auth_instances["https://nas.example:5001"] = auth
+    args = {"base_url": "https://nas.example:5001", "username": "a", "password": "p"}
+
+    async def both():
+        await asyncio.gather(server._handle_login(dict(args)), server._handle_login(dict(args)))
+
+    asyncio.run(both())
+
+    assert auth.login.call_count == 2
+    assert max(overlap) == 1

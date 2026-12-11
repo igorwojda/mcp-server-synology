@@ -44,4 +44,4 @@ Then:
 - Handlers are constructor callbacks on the low-level `Server` (no decorators).
 - Dispatch validates every call against the tool's schema (JSON Schema 2020-12) and refuses undeclared arguments, before the handler runs. `tests/test_argument_contract.py` fails when a handler reads an argument its schema does not declare.
 - Handlers run on the event loop: every blocking DSM call goes through `await asyncio.to_thread(...)`, and the NAS is resolved with `await self._base_url_for(arguments)`.
-- Do not stop a long DSM task that changes data (copy, move, delete) when the wait runs out: raise `TaskStillRunningError` so the agent checks instead of retrying.
+- Do not stop a long DSM task that changes data (copy, move, delete, extract, compress) when the wait runs out or a poll fails: raise `TaskStillRunningError` so the agent checks instead of retrying. `_run_task(..., writes=True)` does this.

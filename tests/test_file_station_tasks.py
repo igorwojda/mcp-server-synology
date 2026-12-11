@@ -143,3 +143,71 @@ class TestJsonFiles:
 
         with pytest.raises(Exception, match="Synology API error: 408"):
             fs.get_file_content("/share/conf/settings.json")
+
+
+class TestArchiveTasksAreNotStopped:
+    """Extract and Compress write: stopping them half way leaves a partial tree."""
+
+    def _client(self, monkeypatch, status):
+        fs = make_client()
+        fs.TASK_POLL_INTERVAL = 0
+        calls = []
+
+        def dsm(api, version, method, **params):
+            calls.append(method)
+            if method == "start":
+                return {"taskid": "T5"}
+            if method == "status":
+                return status()
+            return {}
+
+        monkeypatch.setattr(fs, "_make_request", dsm)
+        return fs, calls
+
+    def test_an_extract_past_its_wait_is_reported_running(self, monkeypatch, no_sleep):
+        fs, calls = self._client(monkeypatch, lambda: {"finished": False})
+
+        with pytest.raises(TaskStillRunningError, match="not stopped"):
+            fs._run_task("SYNO.FileStation.Extract", "2", {}, 0.0, writes=True)
+
+        assert "stop" not in calls
+
+    def test_a_failed_poll_leaves_an_extract_running(self, monkeypatch, no_sleep):
+        def status():
+            raise ConnectionError("NAS went away")
+
+        fs, calls = self._client(monkeypatch, status)
+
+        with pytest.raises(ConnectionError):
+            fs._run_task("SYNO.FileStation.Extract", "2", {}, 5.0, writes=True)
+
+        assert "stop" not in calls
+
+    def test_archive_tools_run_as_writes(self, monkeypatch):
+        fs = make_client()
+        seen = []
+        monkeypatch.setattr(
+            fs, "_run_task", lambda api, version, params, timeout, writes=False: seen.append(writes)
+        )
+        monkeypatch.setattr(fs, "_path_exists", lambda path: False)
+
+        fs.archive_extract("/share/a.zip", "/share/out")
+        fs.archive_compress(["/share/in"], "/share/b.zip")
+
+        assert seen == [True, True]
+
+
+def test_a_trash_move_still_running_is_not_reported_as_a_verification_failure(monkeypatch):
+    import trash
+
+    class StillMoving:
+        def get_file_info(self, path):
+            return {"path": path, "type": "file"}
+
+        def move_file(self, source, destination):
+            raise TaskStillRunningError("still moving")
+
+    monkeypatch.setattr(trash, "_ensure_dir", lambda fs, parent, name: f"{parent}/{name}")
+
+    with pytest.raises(TaskStillRunningError):
+        trash.soft_delete(StillMoving(), "/share/dir/file.txt", trash.TrashPolicy("auto", "#trash"))

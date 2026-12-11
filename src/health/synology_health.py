@@ -228,6 +228,8 @@ class SynologyHealth:
                 summary[key] = result.get("data", {})
             else:
                 unavailable[key] = result.get("error") or "DSM returned no data"
+        if not summary:
+            raise Exception(f"No health section could be read: {unavailable}")
         if unavailable:
             summary["unavailable"] = unavailable
         return {"success": True, "data": summary}

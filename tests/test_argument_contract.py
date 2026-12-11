@@ -54,12 +54,19 @@ def server(monkeypatch):
     srv = SynologyMCPServer()
     srv.sessions = {BASE_URL: "sid"}
 
-    async def resolve(arguments):
+    # The stand-ins read the targeting keys the way the real resolvers do, so
+    # a tool that resolves a NAS must declare `nas_name` and `base_url`.
+    def pick(arguments, allow_login=True):
+        arguments.get("nas_name")
+        arguments.get("base_url")
         return BASE_URL
+
+    async def resolve(arguments):
+        return pick(arguments)
 
     monkeypatch.setattr(srv, "_base_url_for", resolve)
     monkeypatch.setattr(srv, "_resolve_base_url", resolve)
-    monkeypatch.setattr(srv, "_get_base_url", lambda arguments, allow_login=True: BASE_URL)
+    monkeypatch.setattr(srv, "_get_base_url", pick)
     for factory in _FACTORIES:
         monkeypatch.setattr(srv, factory, lambda base_url: MagicMock())
     monkeypatch.setattr(

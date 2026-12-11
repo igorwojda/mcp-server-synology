@@ -514,3 +514,19 @@ def test_summary_names_the_sections_it_could_not_read():
     assert "disks" not in data
     assert data["unavailable"] == {"disks": {"code": 105}, "ups": "NAS went away"}
     assert data["volumes"] == {"x": 1}
+
+
+def test_summary_with_no_readable_section_is_an_error():
+    from unittest.mock import MagicMock
+
+    from health.synology_health import SynologyHealth
+
+    health = SynologyHealth.__new__(SynologyHealth)
+    for name in (
+        "system_info", "utilization", "disk_list", "volume_list",
+        "storage_pool_list", "network_info", "ups_info",
+    ):
+        setattr(health, name, MagicMock(return_value={"success": False, "error": {"code": 119}}))
+
+    with pytest.raises(Exception, match="No health section could be read"):
+        health.health_summary()

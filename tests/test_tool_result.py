@@ -125,3 +125,18 @@ class TestHandlers:
         assert status["success"] is True
         assert status["sessions"][0]["base_url"] == "https://nas.test:5001"
         assert "SID_0123456789_secret" not in json.dumps(status)
+
+
+def test_a_reply_that_is_not_json_is_not_blamed_on_the_arguments():
+    import requests
+
+    exc = requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+    result = exception_result("file_delete", exc)
+
+    assert result.structured_content["error"]["code"] == "invalid_response"
+
+
+def test_a_value_error_is_still_an_invalid_argument():
+    result = exception_result("file_read", ValueError("encoding must be 'text' or 'base64'"))
+
+    assert result.structured_content["error"]["code"] == "invalid_argument"

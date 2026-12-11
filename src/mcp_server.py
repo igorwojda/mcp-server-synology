@@ -159,12 +159,19 @@ class BearerTokenGate:
 
     def __init__(self, app: Any, token: str):
         self.app = app
-        self._expected = f"Bearer {token}".encode()
+        self._token = token.encode()
+
+    def _authorized(self, header: bytes) -> bool:
+        # The scheme is case-insensitive (RFC 7235); the token is not.
+        scheme, _, supplied = header.strip().partition(b" ")
+        return scheme.lower() == b"bearer" and hmac.compare_digest(
+            supplied.strip(), self._token
+        )
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "http":
             headers = dict(scope.get("headers") or [])
-            if not hmac.compare_digest(headers.get(b"authorization", b""), self._expected):
+            if not self._authorized(headers.get(b"authorization", b"")):
                 await send(
                     {
                         "type": "http.response.start",
@@ -1567,24 +1574,28 @@ class SynologyMCPServer:
         auth = self.auth_instances[base_url]
         auth.on_relogin = self._resync_session_after_relogin
 
-        # Perform login
-        result = await asyncio.to_thread(
-            auth.login, username, password, otp_code=otp_code, device_id=device_id
-        )
+        def login_and_store() -> dict:
+            # The same per-NAS lock as the lazy login in _get_base_url: two
+            # logins to one NAS must not interleave on the shared SynologyAuth,
+            # or store their sessions in the opposite order.
+            with self._session_lock(base_url):
+                outcome = auth.login(username, password, otp_code=otp_code, device_id=device_id)
+                if outcome.get("success"):
+                    self.sessions[base_url] = outcome["data"]["sid"]
+                    syno_token = outcome["data"].get("synotoken")
+                    if syno_token:
+                        self.syno_tokens[base_url] = syno_token
+                    else:
+                        self.syno_tokens.pop(base_url, None)
+                    # Cached service instances pick up the new session/token.
+                    for inst_dict in self._service_instance_dicts():
+                        inst_dict.pop(base_url, None)
+                return outcome
 
-        # Store session if successful
+        result = await asyncio.to_thread(login_and_store)
+
         if result.get("success"):
             session_id = result["data"]["sid"]
-            self.sessions[base_url] = session_id
-            syno_token = result["data"].get("synotoken")
-            if syno_token:
-                self.syno_tokens[base_url] = syno_token
-            else:
-                self.syno_tokens.pop(base_url, None)
-
-            # Drop cached service instances so they pick up the new session/token
-            for inst_dict in self._service_instance_dicts():
-                inst_dict.pop(base_url, None)
 
             # Report the outcome, NOT the credentials. `result` carries `sid`,
             # `synotoken` and (on a 2FA bootstrap) the long-lived `did` device
@@ -2406,8 +2417,12 @@ class SynologyMCPServer:
                     "code": "confirm_flag_required",
                     "message": (
                         f"{action} was not performed: this tool requires "
-                        "confirm=true. Set it only when the user asked for this "
-                        "change; the user is then asked to approve it."
+                        "confirm=true. Set it only when the user asked for this change."
+                        + (
+                            " The user is then asked to approve it."
+                            if config.confirm_mode != "off"
+                            else ""
+                        )
                     ),
                 },
             }
