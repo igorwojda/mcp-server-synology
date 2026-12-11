@@ -64,7 +64,7 @@ jobs:
         with:
           python-version: "3.12"
       # The project and its runtime dependencies, so mypy sees the real types
-      # of mcp, pycryptodome and the rest instead of falling back to Any.
+      # of mcp, requests and the rest instead of falling back to Any.
       # Resolving internal imports to the source rather than to the installed
       # copy depends on `src/` having no `__init__.py`: with one, mypy names
       # these modules `src.*` while the source imports them as `tools.*`, and

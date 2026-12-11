@@ -44,9 +44,9 @@ classifiers = [
 ]
 dependencies = [
     "filelock>=3.12",
-    "pycryptodome",
+    "jsonschema>=4.20",
     "requests",
-    "mcp>=2.3.0",
+    "mcp>=2.3.0,<3",
     "python-dotenv",
     "websockets>=17.0.1",
 ]
