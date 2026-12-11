@@ -189,6 +189,14 @@ TOOLS = (
                     "description": "Synology NAS base URL (alternative to nas_name)",
                 },
                 "name": {"type": "string", "description": "Container name (e.g. 'watchtower')"},
+                "force": {
+                    "type": "boolean",
+                    "description": "Stop and delete the container even if it is running (default: false)",
+                },
+                "preserve_profile": {
+                    "type": "boolean",
+                    "description": "Keep Container Manager's saved settings for the container (default: true)",
+                },
             },
             "required": ["name"],
         },
@@ -363,6 +371,22 @@ TOOLS = (
                 },
                 "name": {"type": "string", "description": "Project name (e.g. 'watchtower')"},
                 "content": {"type": "string", "description": "New Docker Compose YAML content"},
+                "enable_service_portal": {
+                    "type": "boolean",
+                    "description": "Enable or disable the Synology service portal (default: unchanged)",
+                },
+                "service_portal_name": {
+                    "type": "string",
+                    "description": "Service portal name (default: unchanged)",
+                },
+                "service_portal_port": {
+                    "type": "integer",
+                    "description": "Service portal port (default: unchanged)",
+                },
+                "service_portal_protocol": {
+                    "type": "string",
+                    "description": "Service portal protocol, http or https (default: unchanged)",
+                },
             },
             "required": ["name", "content"],
         },
@@ -529,6 +553,10 @@ TOOLS = (
                 "limit": {
                     "type": "integer",
                     "description": "Max images to return (default: -1 for all)",
+                },
+                "show_dsm": {
+                    "type": "boolean",
+                    "description": "Include images DSM itself uses (default: false)",
                 },
             },
             "required": [],

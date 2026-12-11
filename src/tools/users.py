@@ -4,7 +4,7 @@ Declarative tool catalog: description, JSON schema, handler and MCP safety
 annotations live on one object, so a tool cannot ship without a classification.
 """
 
-from tools._common import ADDITIVE, DESTRUCTIVE, READ_ONLY, ToolSpec
+from tools._common import DESTRUCTIVE, READ_ONLY, ToolSpec
 
 TOOLS = (
     ToolSpec(
@@ -82,7 +82,7 @@ TOOLS = (
             "required": ["name", "password"],
         },
         handler="_handle_usermgr_create_user",
-        annotations=ADDITIVE,
+        annotations=DESTRUCTIVE,
     ),
     ToolSpec(
         name="user_update",
@@ -206,7 +206,7 @@ TOOLS = (
             "required": ["username", "groups"],
         },
         handler="_handle_usermgr_add_to_group",
-        annotations=ADDITIVE,
+        annotations=DESTRUCTIVE,
     ),
     ToolSpec(
         name="group_member_remove",

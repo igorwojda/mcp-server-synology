@@ -567,7 +567,12 @@ async def main():
     try:
         parsed = urlparse(xiaozhi_endpoint)
         if not parsed.scheme or not parsed.netloc:
-            logger.error(f"❌ Invalid XIAOZHI_MCP_ENDPOINT: {xiaozhi_endpoint}")
+            logger.error("❌ Invalid XIAOZHI_MCP_ENDPOINT (no scheme or host)")
+            return 1
+        if parsed.scheme != "wss":
+            # The token travels in the URL query string: over ws:// anyone on
+            # the path reads it, and with it drives every tool on the NAS.
+            logger.error("❌ XIAOZHI_MCP_ENDPOINT must use wss://")
             return 1
         logger.info(f"📡 Xiaozhi Endpoint: {parsed.scheme}://{parsed.netloc}{parsed.path}")
     except Exception as e:

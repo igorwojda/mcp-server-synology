@@ -324,7 +324,8 @@ async def test_nfs_set_permission_handler_uses_worker_thread():
             {"share_name": "audit", "client_ip": "192.0.2.1"}
         )
 
-    to_thread.assert_awaited_once_with(
+    # The first offload resolves the NAS; the last one is the DSM write.
+    to_thread.assert_awaited_with(
         nfs.set_nfs_permission,
         share_name="audit",
         client_ip="192.0.2.1",

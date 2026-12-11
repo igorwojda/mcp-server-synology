@@ -166,7 +166,7 @@ TOOLS = (
             "required": ["name"],
         },
         handler="_handle_target_create",
-        annotations=ADDITIVE,
+        annotations=DESTRUCTIVE,
     ),
     ToolSpec(
         name="iscsi_target_delete",
@@ -226,7 +226,7 @@ TOOLS = (
             "required": ["target_id", "lun_uuids"],
         },
         handler="_handle_target_map_lun",
-        annotations=ADDITIVE,
+        annotations=DESTRUCTIVE,
     ),
     ToolSpec(
         name="iscsi_target_unmap_luns",

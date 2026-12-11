@@ -16,11 +16,29 @@ from typing import Any, Dict, List, Optional
 
 import requests
 
+from utils.synology_api import SESSION_EXPIRED_CODES
+
 logger = logging.getLogger(__name__)
+
+
+class TaskStillRunningError(TimeoutError):
+    """A started copy, move or delete outlived the wait. It was NOT stopped.
+
+    Stopping a recursive move or delete halfway leaves the data split between
+    source and destination, or half deleted, which is worse than letting the
+    operation the user approved finish. The caller is told it is still running
+    and must check the paths before doing anything else.
+    """
+
+    code = "operation_still_running"
 
 
 class SynologyFileStation:
     """Handles Synology FileStation API operations."""
+
+    #: How long a copy, move or delete is awaited before it is reported as still
+    #: running. Measured on the monotonic clock, not by summing sleeps.
+    LONG_TASK_WAIT = 300.0
 
     DEFAULT_MAX_BYTES = 1024 * 1024
     MAX_CONTENT_BYTES = 8 * 1024 * 1024
@@ -97,7 +115,7 @@ class SynologyFileStation:
         """
         data = self._send(api, version, method, use_post, params)
 
-        if not data.get("success") and data.get("error", {}).get("code") == 119:
+        if not data.get("success") and data.get("error", {}).get("code") in SESSION_EXPIRED_CODES:
             if self._relogin_and_refresh():
                 data = self._send(api, version, method, use_post, params)
 
@@ -598,17 +616,28 @@ class SynologyFileStation:
             raise Exception(f"{api} did not return a task id")
         quoted = json.dumps(task_id)
         deadline = time.monotonic() + timeout
-        while True:
-            status = self._make_request(api, version, "status", taskid=quoted)
-            if status.get("finished"):
-                return status
-            if time.monotonic() >= deadline:
-                try:
-                    self._make_request(api, version, "stop", taskid=quoted)
-                except Exception:
-                    pass  # Best effort; the timeout is the error to report.
-                raise TimeoutError(f"{api} did not finish within {timeout:.0f}s and was stopped")
-            time.sleep(self.TASK_POLL_INTERVAL)
+        try:
+            while True:
+                status = self._make_request(api, version, "status", taskid=quoted)
+                if status.get("finished"):
+                    if status.get("error"):
+                        # e.g. 1403, a wrong archive password: finished, not done.
+                        raise Exception(f"{api} failed: {status['error']}")
+                    return status
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        f"{api} did not finish within {timeout:.0f}s and was stopped"
+                    )
+                time.sleep(self.TASK_POLL_INTERVAL)
+        except BaseException:
+            # Stop on every way out -- deadline, a failed poll, cancellation --
+            # so the task does not keep working on the NAS after the caller
+            # was told it failed. Best effort; the original error is reported.
+            try:
+                self._make_request(api, version, "stop", taskid=quoted)
+            except Exception:
+                pass
+            raise
 
     def folder_size(self, paths: List[str], timeout: float = 300.0) -> Dict[str, Any]:
         """Total size, file count and folder count under one or more paths."""
@@ -616,6 +645,9 @@ class SynologyFileStation:
         status = self._run_task(
             "SYNO.FileStation.DirSize", "2", {"path": json.dumps(formatted)}, timeout
         )
+        if "total_size" not in status:
+            # DSM answers a discarded or unknown task with a bare finished flag.
+            raise Exception("DirSize finished without a result; the task was discarded")
         return {
             "success": True,
             "paths": formatted,
@@ -630,7 +662,9 @@ class SynologyFileStation:
         status = self._run_task(
             "SYNO.FileStation.MD5", "2", {"file_path": json.dumps(formatted)}, timeout
         )
-        return {"success": True, "path": formatted, "md5": status.get("md5")}
+        if not status.get("md5"):
+            raise Exception("MD5 finished without a checksum; the task was discarded")
+        return {"success": True, "path": formatted, "md5": status["md5"]}
 
     def archive_list(self, path: str, offset: int = 0, limit: int = -1) -> Dict[str, Any]:
         """Entries inside an archive (zip, gz, tar, tgz, tbz, bz2, rar, 7z, iso)."""
@@ -918,6 +952,16 @@ class SynologyFileStation:
                 f"Decoded content exceeds the {self.MAX_CONTENT_BYTES}-byte upload limit"
             )
 
+        # DSM's Upload with overwrite=false SKIPS an existing file and still
+        # answers success, so the old content stayed while this reported
+        # "Successfully created". Refuse up front, and leave `overwrite` out of
+        # the request below, which makes DSM itself answer an error (1805)
+        # should the file appear in between.
+        if not overwrite and self._path_exists(formatted_path):
+            raise FileExistsError(
+                f"File already exists: {formatted_path}. Pass overwrite=true to replace it."
+            )
+
         # Keep the multipart upload stream seekable and deterministic.
         with tempfile.NamedTemporaryFile(mode="wb", delete=False) as temp_file:
             temp_file.write(payload_bytes)
@@ -933,11 +977,9 @@ class SynologyFileStation:
                     # Create multipart data
                     files = {"file": (filename, payload, media_type)}
 
-                    data = {
-                        "path": directory,
-                        "create_parents": "true",
-                        "overwrite": str(overwrite).lower(),
-                    }
+                    data = {"path": directory, "create_parents": "true"}
+                    if overwrite:
+                        data["overwrite"] = "true"
 
                     # Make the request — thread X-SYNO-TOKEN for DSM 7.3.2+ CSRF;
                     # let requests set Content-Type with the multipart boundary.
@@ -1113,46 +1155,35 @@ class SynologyFileStation:
         if not task_id:
             raise Exception("Failed to start delete task")
 
-        try:
-            # Wait for delete to complete
-            import time
+        deadline = time.monotonic() + self.LONG_TASK_WAIT
+        while time.monotonic() < deadline:
+            status_data = self._make_request(
+                "SYNO.FileStation.Delete", "2", "status", taskid=task_id
+            )
 
-            max_wait_time = 120  # Maximum wait time (2 minutes)
-            wait_time = 0.0
+            if status_data.get("finished"):
+                # Check if there were any errors
+                if "error" in status_data:
+                    error_info = status_data["error"]
+                    raise Exception(f"Delete failed: {error_info}")
 
-            while wait_time < max_wait_time:
-                status_data = self._make_request(
-                    "SYNO.FileStation.Delete", "2", "status", taskid=task_id
-                )
+                return {
+                    "success": True,
+                    "path": formatted_path,
+                    "item_name": item_name,
+                    "item_type": item_type,
+                    "recursive": recursive,
+                    "task_id": task_id,
+                    "message": f"Successfully deleted {item_type} '{item_name}'",
+                }
 
-                if status_data.get("finished"):
-                    # Check if there were any errors
-                    if "error" in status_data:
-                        error_info = status_data["error"]
-                        raise Exception(f"Delete failed: {error_info}")
+            time.sleep(0.5)
 
-                    return {
-                        "success": True,
-                        "path": formatted_path,
-                        "item_name": item_name,
-                        "item_type": item_type,
-                        "recursive": recursive,
-                        "task_id": task_id,
-                        "message": f"Successfully deleted {item_type} '{item_name}'",
-                    }
-
-                time.sleep(0.5)
-                wait_time += 0.5
-
-            raise Exception(f"Delete operation timed out after {max_wait_time} seconds")
-
-        except Exception as e:
-            # Try to stop the task if it's still running
-            try:
-                self._make_request("SYNO.FileStation.Delete", "2", "stop", taskid=task_id)
-            except Exception:
-                pass  # Ignore cleanup errors
-            raise e
+        raise TaskStillRunningError(
+            f"DSM is still deleting '{formatted_path}' after {self.LONG_TASK_WAIT:.0f}s "
+            f"(task {task_id}). It was not stopped. Check with file_info before "
+            "doing anything else; do not repeat the delete."
+        )
 
     def _check_critical_path(self, path: str) -> None:
         """Check if path is critical and raise exception if so.
@@ -1207,6 +1238,9 @@ class SynologyFileStation:
                 "version": "2",
                 "method": "download",
                 "path": formatted_path,
+                # `open` (the default) sets Content-Type from the extension, so
+                # every .json file looked like a DSM error envelope.
+                "mode": "download",
                 "_sid": self.session_id,
             },
             headers=download_headers,
@@ -1216,13 +1250,6 @@ class SynologyFileStation:
         )
         try:
             response.raise_for_status()
-
-            # Check for API error in the headers (download API is special).
-            if "application/json" in response.headers.get("Content-Type", ""):
-                error_data = response.json()
-                if not error_data.get("success"):
-                    error_code = error_data.get("error", {}).get("code", "unknown")
-                    raise Exception(f"Synology API error: {error_code}")
 
             chunks = []
             downloaded = 0
@@ -1238,6 +1265,17 @@ class SynologyFileStation:
             response.close()
 
         if len(raw) != expected_size:
+            # DSM reports a failed download as a small JSON envelope instead
+            # of the file. Only read it as one when the byte count is wrong: a
+            # .json file of the right size is content, whatever it says.
+            if "application/json" in response.headers.get("Content-Type", "") and len(raw) < 4096:
+                try:
+                    envelope = json.loads(raw)
+                except ValueError:
+                    envelope = None
+                if isinstance(envelope, dict) and envelope.get("success") is False:
+                    error_code = (envelope.get("error") or {}).get("code", "unknown")
+                    raise Exception(f"Synology API error: {error_code}")
             raise IOError(
                 f"Downloaded byte count changed or was truncated: expected {expected_size}, got {len(raw)}"
             )
@@ -1418,60 +1456,49 @@ class SynologyFileStation:
             operation = "move" if remove_source else "copy"
             raise Exception(f"Failed to start {operation} task")
 
-        try:
-            # Wait for move to complete
-            import time
+        operation = "moving" if remove_source else "copying"
+        deadline = time.monotonic() + self.LONG_TASK_WAIT
+        while time.monotonic() < deadline:
+            status_data = self._make_request(
+                "SYNO.FileStation.CopyMove", "3", "status", taskid=task_id
+            )
 
-            max_wait_time = 60  # Maximum wait time in seconds
-            wait_time = 0.0
+            if status_data.get("finished"):
+                # Check if there were any errors
+                if "error" in status_data:
+                    error_info = status_data["error"]
+                    raise Exception(f"Move failed: {error_info}")
 
-            while wait_time < max_wait_time:
-                status_data = self._make_request(
-                    "SYNO.FileStation.CopyMove", "3", "status", taskid=task_id
-                )
+                # found_file_num is unreliable on DSM: successful tasks can
+                # report zero. Verify the actual target path and byte count.
+                target_info = self.get_file_info(final_dest)
+                if target_info.get("type") != source_info.get("type"):
+                    raise IOError(f"Destination type does not match source: {final_dest}")
+                if source_info.get("type") == "file" and target_info.get(
+                    "size"
+                ) != source_info.get("size"):
+                    raise IOError(
+                        f"Destination byte count does not match source: {final_dest}"
+                    )
+                if remove_source and self._path_exists(formatted_source):
+                    raise IOError(f"Source still exists after move: {formatted_source}")
 
-                if status_data.get("finished"):
-                    # Check if there were any errors
-                    if "error" in status_data:
-                        error_info = status_data["error"]
-                        raise Exception(f"Move failed: {error_info}")
+                done = "moved" if remove_source else "copied"
 
-                    # found_file_num is unreliable on DSM: successful tasks can
-                    # report zero. Verify the actual target path and byte count.
-                    target_info = self.get_file_info(final_dest)
-                    if target_info.get("type") != source_info.get("type"):
-                        raise IOError(f"Destination type does not match source: {final_dest}")
-                    if source_info.get("type") == "file" and target_info.get(
-                        "size"
-                    ) != source_info.get("size"):
-                        raise IOError(
-                            f"Destination byte count does not match source: {final_dest}"
-                        )
-                    if remove_source and self._path_exists(formatted_source):
-                        raise IOError(f"Source still exists after move: {formatted_source}")
+                return {
+                    "success": True,
+                    "source_path": formatted_source,
+                    "destination_path": final_dest,
+                    "size": target_info.get("size"),
+                    "verified": True,
+                    "task_id": task_id,
+                    "message": f"Successfully {done} '{formatted_source}' to '{final_dest}'",
+                }
 
-                    operation = "moved" if remove_source else "copied"
+            time.sleep(0.5)
 
-                    return {
-                        "success": True,
-                        "source_path": formatted_source,
-                        "destination_path": final_dest,
-                        "size": target_info.get("size"),
-                        "verified": True,
-                        "task_id": task_id,
-                        "message": f"Successfully {operation} '{formatted_source}' to '{final_dest}'",
-                    }
-
-                time.sleep(0.5)
-                wait_time += 0.5
-
-            operation = "Move" if remove_source else "Copy"
-            raise Exception(f"{operation} operation timed out after {max_wait_time} seconds")
-
-        except Exception:
-            # Try to stop the task if it's still running
-            try:
-                self._make_request("SYNO.FileStation.CopyMove", "3", "stop", taskid=task_id)
-            except Exception:
-                pass  # Ignore cleanup errors
-            raise
+        raise TaskStillRunningError(
+            f"DSM is still {operation} '{formatted_source}' to '{final_dest}' after "
+            f"{self.LONG_TASK_WAIT:.0f}s (task {task_id}). It was not stopped. Check both "
+            "paths with file_info before doing anything else; do not repeat the call."
+        )

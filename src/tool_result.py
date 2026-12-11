@@ -2,7 +2,9 @@
 
 Every tool result is a JSON object, delivered twice:
 
-- `structuredContent`: the object itself, for clients and code that parse it.
+- `structuredContent`: the object itself, for clients and code that parse it,
+  led by an `untrusted_data_notice` key: some clients give the model only
+  this side, never the fenced text.
 - `content`: the same object as JSON text. On success that text is wrapped in
   the untrusted-data fence (`tool_safety.fence`), because NAS-sourced strings
   (file names, file contents, logs) reach the model through it.
@@ -28,7 +30,8 @@ from typing import Any, Union
 
 import mcp.types as types
 
-from tool_safety import fence
+from tool_safety import UNTRUSTED_NOTICE, UNTRUSTED_NOTICE_KEY, fence
+from utils.synology_api import scrub_secrets
 
 
 @dataclass(frozen=True)
@@ -89,11 +92,32 @@ def success_result(outcome: ToolOutput) -> types.CallToolResult:
     payload, text, extras = payload_of(outcome)
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=fence(text)), *extras],
-        structured_content=payload,
+        # The notice leads the object: a client that shows the model only
+        # structuredContent skips the fence on the text channel.
+        structured_content={UNTRUSTED_NOTICE_KEY: UNTRUSTED_NOTICE, **payload},
     )
 
 
+def _scrubbed(value: Any) -> Any:
+    """`value` with every string run through `scrub_secrets`.
+
+    A failure body is built from exception text, and a request library's
+    exception carries the request URL -- with the live `_sid` in its query
+    string when File Station or Download Station could not reach the NAS.
+    Scrubbing here, the one place every failure is rendered for both
+    transports, covers clients that never route through `SynologyAPIClient`.
+    """
+    if isinstance(value, str):
+        return scrub_secrets(value)
+    if isinstance(value, dict):
+        return {key: _scrubbed(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_scrubbed(item) for item in value]
+    return value
+
+
 def failure_result(payload: dict) -> types.CallToolResult:
+    payload = _scrubbed(payload)
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=_to_json(payload))],
         structured_content=payload,
@@ -101,12 +125,30 @@ def failure_result(payload: dict) -> types.CallToolResult:
     )
 
 
+#: Exception types whose meaning an agent can act on, and the code it gets.
+#: Everything else is `internal_error`. An exception class may also carry its
+#: own `code` attribute (e.g. `TaskStillRunningError`).
+_EXCEPTION_CODES: tuple[tuple[type[BaseException], str], ...] = (
+    (FileExistsError, "already_exists"),
+    (FileNotFoundError, "not_found"),
+    (PermissionError, "permission_denied"),
+    (TimeoutError, "timeout"),
+    (ValueError, "invalid_argument"),
+)
+
+
 def exception_result(tool: str, exc: BaseException) -> types.CallToolResult:
     """An unexpected exception, in the same failure shape as a refusal."""
+    code = getattr(exc, "code", None)
+    if not isinstance(code, str):
+        code = next(
+            (name for kind, name in _EXCEPTION_CODES if isinstance(exc, kind)),
+            "internal_error",
+        )
     return failure_result(
         {
             "success": False,
-            "error": {"code": "internal_error", "message": f"Error executing {tool}: {exc!s}"},
+            "error": {"code": code, "message": f"Error executing {tool}: {exc!s}"},
         }
     )
 

@@ -446,3 +446,75 @@ def test_basic_connectivity(download_station):
         assert True  # If we get here, connection works
     except Exception as e:
         pytest.fail(f"Basic connectivity failed: {e}")
+
+
+class _FailingDSM:
+    """A `_make_request` that answers every call with one DSM error code."""
+
+    def __init__(self, code):
+        self.code = code
+        self.calls = []
+
+    def __call__(self, api, version, method, **params):
+        from downloadstation.synology_downloadstation import DownloadStationError
+
+        self.calls.append((api, version, method))
+        raise DownloadStationError(self.code, f"Download Station API error {self.code}")
+
+
+def _ds():
+    from downloadstation.synology_downloadstation import SynologyDownloadStation
+
+    return SynologyDownloadStation("https://nas.example.com:5001", "SID")
+
+
+def test_info_failure_is_raised_not_reported_as_manager(monkeypatch):
+    ds = _ds()
+    monkeypatch.setattr(ds, "_make_request", _FailingDSM(105))
+
+    with pytest.raises(Exception, match="105"):
+        ds.get_info()
+
+
+def test_list_failure_is_raised_not_an_empty_list(monkeypatch):
+    ds = _ds()
+    dsm = _FailingDSM(105)
+    monkeypatch.setattr(ds, "_make_request", dsm)
+
+    with pytest.raises(Exception, match="105"):
+        ds.list_tasks()
+
+    # 105 (no permission) is not "API missing": no v1 retry.
+    assert [version for _, version, _ in dsm.calls] == ["2"]
+
+
+def test_a_missing_api_falls_back_to_v1_and_raises_if_that_fails(monkeypatch):
+    ds = _ds()
+    dsm = _FailingDSM(104)
+    monkeypatch.setattr(ds, "_make_request", dsm)
+
+    with pytest.raises(Exception, match="104"):
+        ds.list_tasks()
+
+    assert [version for _, version, _ in dsm.calls] == ["2", "1"]
+
+
+def test_list_handler_passes_offset_and_limit():
+    import asyncio
+    from unittest.mock import MagicMock
+
+    from mcp_server import SynologyMCPServer
+
+    server = SynologyMCPServer.__new__(SynologyMCPServer)
+    ds = MagicMock()
+    ds.list_tasks.return_value = {"total": 0, "offset": 20, "tasks": []}
+
+    async def base_url_for(arguments):
+        return "https://nas.example.com:5001"
+
+    server._base_url_for = base_url_for
+    server._get_downloadstation = lambda base_url: ds
+
+    asyncio.run(server._handle_ds_list_tasks({"offset": 20, "limit": 10}))
+
+    ds.list_tasks.assert_called_once_with(offset=20, limit=10)

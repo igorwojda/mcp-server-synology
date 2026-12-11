@@ -9,6 +9,18 @@ import requests
 logger = logging.getLogger(__name__)
 
 
+class DownloadStationError(Exception):
+    """A DSM error envelope, with DSM's numeric code kept for branching."""
+
+    def __init__(self, dsm_code: Any, message: str):
+        super().__init__(message)
+        self.dsm_code = str(dsm_code)
+
+
+#: DSM codes that mean "this API or version is not here", not "it failed".
+_API_MISSING_CODES = frozenset({"102", "103", "104"})
+
+
 class SynologyDownloadStation:
     """Handles Synology Download Station API operations using DSM 7.0+ modern APIs."""
 
@@ -117,7 +129,9 @@ class SynologyDownloadStation:
             if not data.get("success"):
                 error_code = data.get("error", {}).get("code", "unknown")
                 error_msg = self._get_error_message(error_code)
-                raise Exception(f"Download Station API error {error_code}: {error_msg}")
+                raise DownloadStationError(
+                    error_code, f"Download Station API error {error_code}: {error_msg}"
+                )
 
             return data.get("data", {})
 
@@ -151,24 +165,18 @@ class SynologyDownloadStation:
         return error_messages.get(str(error_code), f"Unknown error: {error_code}")
 
     def get_info(self) -> Dict[str, Any]:
-        """Get Download Station information."""
-        try:
-            data = self._make_request(self.info_api, self.info_version, "getinfo")
-            return {
-                "version": data.get("version"),
-                "version_string": data.get("version_string"),
-                "is_manager": data.get("is_manager", False),
-                "hostname": data.get("hostname", "Synology NAS"),
-            }
-        except Exception as e:
-            # Fallback response if API fails
-            return {
-                "version": "Unknown",
-                "version_string": "Download Station Available",
-                "is_manager": True,
-                "hostname": "Synology NAS",
-                "note": f"Limited info: {str(e)}",
-            }
+        """Get Download Station information.
+
+        A failure is raised, not papered over: the old fallback reported
+        `is_manager: true` for an account DSM had just refused.
+        """
+        data = self._make_request(self.info_api, self.info_version, "getinfo")
+        return {
+            "version": data.get("version"),
+            "version_string": data.get("version_string"),
+            "is_manager": data.get("is_manager", False),
+            "hostname": data.get("hostname"),
+        }
 
     def list_tasks(
         self, offset: int = 0, limit: int = -1, additional: Optional[str] = None
@@ -191,18 +199,15 @@ class SynologyDownloadStation:
 
         try:
             data = self._make_request(self.task_api, self.task_version, "list", **params)
-        except Exception as e:
-            # If version 2 fails, try version 1
-            if "doesn't exist" in str(e) or "102" in str(e) or "104" in str(e):
-                logger.warning(f"{self.task_api} v{self.task_version} failed, trying v1")
-                try:
-                    basic_params = {"offset": offset, "limit": params["limit"]}
-                    data = self._make_request(self.task_api, "1", "list", **basic_params)
-                except Exception as e2:
-                    logger.warning(f"No task APIs available: {e2}")
-                    return {"total": 0, "offset": offset, "tasks": []}
-            else:
+        except DownloadStationError as e:
+            # Only "API/version not here" falls back to v1. Anything else, and
+            # a v1 failure too, is raised: an empty list would tell the agent
+            # there are no downloads.
+            if e.dsm_code not in _API_MISSING_CODES:
                 raise
+            logger.warning(f"{self.task_api} v{self.task_version} failed, trying v1")
+            basic_params = {"offset": offset, "limit": params["limit"]}
+            data = self._make_request(self.task_api, "1", "list", **basic_params)
 
         tasks = []
         raw_tasks = data.get("tasks")
@@ -474,8 +479,9 @@ class SynologyDownloadStation:
                     "speed_upload": total_up_speed,
                     "note": "Calculated from active tasks",
                 }
-            except Exception:
-                return {"speed_download": 0, "speed_upload": 0, "error": "Statistics not available"}
+            except Exception as e:
+                # Zero speeds would read as "idle", not "unknown".
+                raise Exception(f"Download Station statistics are not available: {e}") from e
 
     def _check_destination_exists(self, destination: str) -> bool:
         """Check if destination folder exists using FileStation API."""

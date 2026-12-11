@@ -202,35 +202,32 @@ class SynologyHealth:
     # ------------------------------------------------------------------
 
     def health_summary(self) -> Dict[str, Any]:
-        """Aggregate system info, utilization, disk health, and volume status."""
-        summary = {}
+        """Aggregate system info, utilization, disk health, and volume status.
 
-        sys_info = self.system_info()
-        if sys_info.get("success"):
-            summary["system"] = sys_info.get("data", {})
-
-        util = self.utilization()
-        if util.get("success"):
-            summary["utilization"] = util.get("data", {})
-
-        disks = self.disk_list()
-        if disks.get("success"):
-            summary["disks"] = disks.get("data", {})
-
-        volumes = self.volume_list()
-        if volumes.get("success"):
-            summary["volumes"] = volumes.get("data", {})
-
-        pools = self.storage_pool_list()
-        if pools.get("success"):
-            summary["storage_pools"] = pools.get("data", {})
-
-        net = self.network_info()
-        if net.get("success"):
-            summary["network"] = net.get("data", {})
-
-        ups = self.ups_info()
-        if ups.get("success"):
-            summary["ups"] = ups.get("data", {})
-
+        A section DSM would not give is named under `unavailable` with its
+        error: a summary that silently drops "disks" reads as healthy disks.
+        """
+        sections = (
+            ("system", self.system_info),
+            ("utilization", self.utilization),
+            ("disks", self.disk_list),
+            ("volumes", self.volume_list),
+            ("storage_pools", self.storage_pool_list),
+            ("network", self.network_info),
+            ("ups", self.ups_info),
+        )
+        summary: Dict[str, Any] = {}
+        unavailable: Dict[str, Any] = {}
+        for key, read in sections:
+            try:
+                result = read()
+            except Exception as exc:
+                unavailable[key] = str(exc)
+                continue
+            if result.get("success"):
+                summary[key] = result.get("data", {})
+            else:
+                unavailable[key] = result.get("error") or "DSM returned no data"
+        if unavailable:
+            summary["unavailable"] = unavailable
         return {"success": True, "data": summary}

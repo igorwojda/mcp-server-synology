@@ -45,11 +45,13 @@ TOOLS = (
                 },
                 "offset": {
                     "type": "integer",
+                    "minimum": 0,
                     "description": "Starting offset for pagination (default: 0)",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "Maximum number of tasks to return (default: -1 for all)",
+                    "description": "Maximum number of tasks to return (default and "
+                    "values below 1: 100). Compare `total` in the result to page on.",
                 },
             },
             "required": [],
@@ -149,7 +151,7 @@ TOOLS = (
     ToolSpec(
         name="download_task_delete",
         title="Delete Download Tasks",
-        description="Remove one or more Download Station tasks by task id (from download_task_list).",
+        description="Remove one or more Download Station tasks by task id (from download_task_list). Files a finished task already saved stay in the destination; an unfinished task's partial files are discarded unless force_complete=true.",
         schema={
             "type": "object",
             "properties": {
@@ -168,7 +170,8 @@ TOOLS = (
                 },
                 "force_complete": {
                     "type": "boolean",
-                    "description": "Force delete completed tasks (default: false)",
+                    "description": "Move the partly downloaded files of unfinished tasks "
+                    "to the destination folder instead of discarding them (default: false)",
                 },
             },
             "required": ["task_ids"],
