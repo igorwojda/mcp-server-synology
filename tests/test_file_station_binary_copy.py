@@ -157,6 +157,7 @@ class TestLosslessUpload:
             lambda: UploadSession(capture),
         )
         fs = make_client()
+        monkeypatch.setattr(fs, "_path_exists", lambda path: False)
 
         result = fs.create_file(
             "/docker/audit/sample.bin", base64.b64encode(raw).decode(), encoding="base64"
@@ -166,6 +167,31 @@ class TestLosslessUpload:
         assert capture["media_type"] == "application/octet-stream"
         assert result["size"] == len(raw)
         assert result["encoding"] == "base64"
+
+    def test_existing_file_is_refused_without_overwrite(self, monkeypatch):
+        # DSM's Upload with overwrite=false skips an existing file and still
+        # answers success: the old content stayed and the tool said "created".
+        monkeypatch.setattr(
+            "filestation.synology_filestation.requests.Session",
+            lambda: pytest.fail("an existing file must not be uploaded over"),
+        )
+        fs = make_client()
+        monkeypatch.setattr(fs, "_path_exists", lambda path: True)
+        with pytest.raises(FileExistsError, match="overwrite=true"):
+            fs.create_file("/docker/audit/sample.txt", "new")
+
+    def test_overwrite_false_is_left_out_of_the_upload(self, monkeypatch):
+        # Without the field DSM answers an error for an existing file instead
+        # of skipping it, should one appear after the check above.
+        capture = {}
+        monkeypatch.setattr(
+            "filestation.synology_filestation.requests.Session",
+            lambda: UploadSession(capture),
+        )
+        fs = make_client()
+        monkeypatch.setattr(fs, "_path_exists", lambda path: False)
+        fs.create_file("/docker/audit/sample.txt", "new")
+        assert "overwrite" not in capture["data"]
 
     def test_invalid_base64_is_rejected_before_upload(self, monkeypatch):
         monkeypatch.setattr(

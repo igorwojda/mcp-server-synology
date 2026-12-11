@@ -25,6 +25,18 @@ from tools import DESTRUCTIVE, READ_ONLY, ToolSpec  # noqa: E402
 
 SECRET = b"0" * 32
 
+#: A stub schema declaring every argument these tests pass, since dispatch
+#: refuses undeclared arguments before the confirmation gate.
+ANY_OBJECT = {
+    "type": "object",
+    "properties": {
+        name: {} for name in (
+            "path", "overwrite", "name", "content", "password",
+            "source_path", "destination_path", "destination_folder",
+        )
+    },
+}
+
 
 class FakeSession:
     def __init__(self, form: bool, bare: bool = False):
@@ -65,7 +77,15 @@ def make_server(tmp_path):
         ToolSpec(
             "file_delete",
             "Delete a file",
-            {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+            {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "nas_name": {"type": "string"},
+                    "base_url": {"type": "string"},
+                },
+                "required": ["path"],
+            },
             handler,
             DESTRUCTIVE,
         )
@@ -163,19 +183,118 @@ class TestRoundTrip:
         assert len(calls) == 1
 
 
-class TestFallback:
-    def test_old_protocol_gets_confirmation_required(self, tmp_path):
+class LegacySession(FakeSession):
+    """A handshake-era session whose client answers `elicitation/create`."""
+
+    def __init__(self, answer=None, error=None, delay=0.0):
+        super().__init__(form=True)
+        self.answer, self.error, self.delay = answer, error, delay
+        self.asked = []
+
+    async def elicit_form(self, message, requested_schema, related_request_id=None):
+        import asyncio
+
+        self.asked.append((message, related_request_id))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.error:
+            raise self.error
+        return self.answer
+
+
+def legacy_context(session):
+    ctx = FakeContext(version="2025-11-25")
+    ctx.session = session
+    return ctx
+
+
+class TestLegacyElicitation:
+    """Handshake-era clients are asked through `elicitation/create`."""
+
+    def test_old_protocol_without_elicitation_gets_confirmation_required(self, tmp_path):
         srv, calls = make_server(tmp_path)
         with pytest.raises(ToolFailureError) as caught:
             asyncio_run(
                 srv._dispatch_tool(
-                    "file_delete", {"path": "/media/x"}, FakeContext(version="2025-11-25"),
+                    "file_delete", {"path": "/media/x"},
+                    FakeContext(version="2025-11-25", form=False),
                     params(arguments={"path": "/media/x"}),
                 )
             )
         assert caught.value.payload["error"]["code"] == "confirmation_required"
         assert calls == []
         assert audit_lines(tmp_path)[-1]["outcome"] == "confirmation_required"
+
+    def test_approval_executes_in_the_same_call(self, tmp_path):
+        srv, calls = make_server(tmp_path)
+        session = LegacySession(types.ElicitResult(action="accept", content={"approve": True}))
+        result = asyncio_run(
+            srv._dispatch_tool("file_delete", {"path": "/media/x"}, legacy_context(session))
+        )
+        assert [c.text for c in result] == ["executed"]
+        assert calls == [{"path": "/media/x", "base_url": "http://nas.example:5000"}]
+        message, related = session.asked[0]
+        assert "/media/x" in message and "http://nas.example:5000" in message
+        assert related == 1
+        assert audit_lines(tmp_path)[-1]["confirmation"] == "elicitation"
+
+    @pytest.mark.parametrize(
+        ("answer", "code"),
+        [
+            (types.ElicitResult(action="accept", content={"approve": False}), "confirmation_declined"),
+            (types.ElicitResult(action="decline"), "confirmation_declined"),
+            # Nobody answered (a headless client cancels at once): a different
+            # next step for the agent than a person saying no.
+            (types.ElicitResult(action="cancel"), "confirmation_cancelled"),
+            (types.ElicitResult(action="accept", content={"approve": "true"}), "confirmation_declined"),
+        ],
+    )
+    def test_anything_but_explicit_approval_refuses(self, tmp_path, answer, code):
+        srv, calls = make_server(tmp_path)
+        with pytest.raises(ToolFailureError) as caught:
+            asyncio_run(
+                srv._dispatch_tool(
+                    "file_delete", {"path": "/media/x"}, legacy_context(LegacySession(answer))
+                )
+            )
+        assert caught.value.payload["error"]["code"] == code
+        assert calls == []
+        assert audit_lines(tmp_path)[-1]["outcome"] == code
+
+    def test_undeliverable_request_refuses(self, tmp_path):
+        # e.g. stateless HTTP: no back-channel for a server-initiated request.
+        srv, calls = make_server(tmp_path)
+        session = LegacySession(error=RuntimeError("no back-channel"))
+        with pytest.raises(ToolFailureError) as caught:
+            asyncio_run(
+                srv._dispatch_tool("file_delete", {"path": "/media/x"}, legacy_context(session))
+            )
+        assert caught.value.payload["error"]["code"] == "confirmation_required"
+        assert calls == []
+
+    def test_no_answer_within_ttl_refuses(self, tmp_path):
+        srv, calls = make_server(tmp_path)
+        srv.confirm = ConfirmationTokens(SECRET, ttl_seconds=1)
+        session = LegacySession(
+            types.ElicitResult(action="accept", content={"approve": True}), delay=5
+        )
+        with pytest.raises(ToolFailureError) as caught:
+            asyncio_run(
+                srv._dispatch_tool("file_delete", {"path": "/media/x"}, legacy_context(session))
+            )
+        assert caught.value.payload["error"]["code"] == "confirmation_declined"
+        assert calls == []
+
+    def test_off_mode_does_not_ask(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(config, "confirm_mode", "off")
+        srv, calls = make_server(tmp_path)
+        session = LegacySession(types.ElicitResult(action="decline"))
+        asyncio_run(srv._dispatch_tool("file_delete", {"path": "/media/x"}, legacy_context(session)))
+        assert session.asked == []
+        assert len(calls) == 1
+
+
+class TestFallback:
 
     def test_bare_elicitation_capability_means_form(self, tmp_path):
         # Spec backwards compat: {"elicitation": {}} == form mode only.
@@ -209,7 +328,8 @@ class TestFallback:
                 "file_delete", {"path": "/media/x", "confirm_token": token}, FakeContext(),
                 params(arguments={"path": "/media/x"}),
             ))
-        assert caught.value.payload["error"]["code"] == "confirmation_required"
+        # Refused before the gate: no tool declares confirm_token.
+        assert caught.value.payload["error"]["code"] == "unknown_argument"
         assert calls == []
 
 
@@ -254,7 +374,7 @@ def test_overwrite_requires_form_before_handler_runs(tmp_path, name):
         calls.append(arguments)
         return [types.TextContent(type="text", text="written")]
     srv._register_tool(
-        ToolSpec(name, "Write", {"type": "object", "properties": {}}, write, DESTRUCTIVE)
+        ToolSpec(name, "Write", ANY_OBJECT, write, DESTRUCTIVE)
     )
     args = {"path": "/media/existing", "overwrite": True}
     first = asyncio_run(srv._dispatch_tool(name, args, FakeContext()))
@@ -296,6 +416,37 @@ def test_confirmation_form_names_destination_and_overwrite(tmp_path):
 
 
 @pytest.mark.parametrize("approve", [True, False])
+def test_real_sdk_legacy_elicitation(tmp_path, approve):
+    """A handshake-era client (initialize, server-initiated elicitation/create)."""
+    from mcp import Client
+    srv, calls = make_server(tmp_path)
+    seen = []
+    async def collect(context, request):
+        seen.append(request.message)
+        return types.ElicitResult(action="accept", content={"approve": approve})
+    async def exercise():
+        async with Client(srv._create_server(), mode="legacy", elicitation_callback=collect) as client:
+            result = await client.call_tool("file_delete", {"path": "/media/x"})
+            assert client.protocol_version != "2026-07-28"
+            assert result.is_error is (not approve)
+    asyncio_run(exercise())
+    assert len(seen) == 1
+    assert len(calls) == int(approve)
+
+
+def test_real_sdk_legacy_client_without_elicitation_is_refused(tmp_path):
+    from mcp import Client
+    srv, calls = make_server(tmp_path)
+    async def exercise():
+        async with Client(srv._create_server(), mode="legacy") as client:
+            result = await client.call_tool("file_delete", {"path": "/media/x"})
+            assert result.is_error is True
+            assert result.structured_content["error"]["code"] == "confirmation_required"
+    asyncio_run(exercise())
+    assert calls == []
+
+
+@pytest.mark.parametrize("approve", [True, False])
 def test_real_sdk_round_trip(tmp_path, approve):
     from mcp import Client
     srv, calls = make_server(tmp_path)
@@ -323,7 +474,7 @@ def test_configuration_and_password_overwrites_require_confirmation(tmp_path, na
         calls.append(arguments)
         return [types.TextContent(type="text", text="written")]
     srv._register_tool(
-        ToolSpec(name, "Write", {"type": "object", "properties": {}}, handler, DESTRUCTIVE)
+        ToolSpec(name, "Write", ANY_OBJECT, handler, DESTRUCTIVE)
     )
     result = asyncio_run(srv._dispatch_tool(name, args, FakeContext()))
     assert isinstance(result, types.InputRequiredResult)
@@ -431,9 +582,6 @@ class TestDurationEncoding:
         async def handler(arguments):
             raise AssertionError("an undeclared argument must not reach the handler")
 
-        # The name has to be one the server actually strict-checks, or the
-        # rejection path is never entered.
-        assert "iscsi_lun_create" in SynologyMCPServer._STRICT_ARG_TOOLS
         srv._register_tool(
             ToolSpec(
                 "iscsi_lun_create", "Create a LUN",
@@ -467,3 +615,80 @@ class TestDurationEncoding:
         # A measured duration is small; a clock reading is ~1e9 ms. Anything in
         # between would mean the fix is only half applied.
         assert 0 <= last["duration_ms"] < 60_000
+
+
+class TestConfirmationText:
+    """The form says what approving does, in terms a person can judge."""
+
+    def test_admin_group_grant_is_spelled_out(self, tmp_path):
+        srv, _ = make_server(tmp_path)
+        plan = srv._confirmation_plan(
+            "group_member_add", {"username": "bob", "groups": ["administrators"]}
+        )
+        assert "full control of the NAS" in plan
+
+    def test_share_link_without_expiry_says_it_never_expires(self, tmp_path):
+        srv, _ = make_server(tmp_path)
+        plan = srv._confirmation_plan("share_link_create", {"paths": ["/photos"]})
+        assert "without a password" in plan and "never expires" in plan
+
+    def test_compose_content_is_shown_not_just_hashed(self, tmp_path):
+        srv, _ = make_server(tmp_path)
+        compose = "services:\n  app:\n    privileged: true\n    volumes: ['/:/host']\n"
+        plan = srv._confirmation_plan(
+            "container_project_update", {"name": "app", "content": compose}
+        )
+        assert "privileged: true" in plan and "'/:/host'" in plan
+        assert "content_sha256" in plan
+
+    def test_long_content_is_truncated_visibly(self, tmp_path):
+        srv, _ = make_server(tmp_path)
+        plan = srv._confirmation_plan("file_create", {"path": "/a/b", "content": "x" * 5000})
+        assert "[... truncated]" in plan
+        assert plan.count("x") < 2000
+
+    def test_invisible_format_characters_are_escaped(self, tmp_path):
+        srv, _ = make_server(tmp_path)
+        # U+202E RIGHT-TO-LEFT OVERRIDE makes "exe.txt" read as "txt.exe".
+        plan = srv._confirmation_plan("file_delete", {"path": "/a/\u202eexe.txt"})
+        assert "\u202e" not in plan
+        assert "\\u202e" in plan
+
+    def test_every_destructive_tool_has_its_own_consequence(self, tmp_path):
+        from tools import ALL_TOOLS
+        destructive = {
+            spec.name for spec in ALL_TOOLS
+            if spec.annotations.destructive_hint is True
+        }
+        special = {"share_link_create"}  # built from its arguments
+        missing = destructive - set(SynologyMCPServer._CONSEQUENCES) - special
+        assert missing == set()
+
+
+def test_missing_confirm_flag_is_refused_before_the_form(tmp_path):
+    """A tool that also wants confirm=true refuses before asking the user.
+
+    Asking first meant the user approved a call the handler then refused, and
+    approved it a second time when the agent retried with confirm=true.
+    """
+    srv, calls = make_server(tmp_path)
+
+    async def handler(arguments):
+        calls.append(arguments)
+        return {"success": True}
+
+    srv._register_tool(
+        ToolSpec(
+            "reverse_proxy_delete", "Delete",
+            {"type": "object", "properties": {"uuid": {}, "confirm": {"type": "boolean"}}},
+            handler, DESTRUCTIVE,
+        )
+    )
+    with pytest.raises(ToolFailureError) as caught:
+        asyncio_run(srv._dispatch_tool("reverse_proxy_delete", {"uuid": "u"}, FakeContext()))
+    assert caught.value.payload["error"]["code"] == "confirm_flag_required"
+    assert calls == []
+    first = asyncio_run(
+        srv._dispatch_tool("reverse_proxy_delete", {"uuid": "u", "confirm": True}, FakeContext())
+    )
+    assert isinstance(first, types.InputRequiredResult)

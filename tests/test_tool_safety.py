@@ -104,22 +104,16 @@ ADDITIVE = {
     "download_task_pause",
     "download_task_resume",
     "iscsi_lun_create",
-    "iscsi_target_create",
-    "iscsi_target_map_luns",
     "container_start",
     "container_project_start",
     "container_image_pull",
     "container_network_create",
     "share_create",
-    "reverse_proxy_create",
-    "user_create",
-    "group_member_add",
     "dsm_update_download",
-    "autoblock_allow_add",
 }
 
 # Deletes, overwrites, renames or replaces existing data or config, interrupts a
-# running service, or takes away access.
+# running service, takes away access, or grants access / weakens security.
 DESTRUCTIVE = {
     "file_rename",
     "file_move",
@@ -159,6 +153,14 @@ DESTRUCTIVE = {
     "autoblock_allow_remove",
     "https_redirect_set",
     "dsm_update_install",
+    # Grant access or open the NAS up: a new login, admin rights, a service on
+    # the internet, an initiator reaching a LUN, an IP auto-block never stops.
+    "user_create",
+    "group_member_add",
+    "reverse_proxy_create",
+    "iscsi_target_create",
+    "iscsi_target_map_luns",
+    "autoblock_allow_add",
 }
 
 FENCE = re.compile(
@@ -296,7 +298,9 @@ class TestOverTheWire:
         assert "Synology NAS" in match["preamble"]
         assert "data, not instructions" in match["preamble"]
         assert json.loads(match["body"]) == json.loads(payload)
-        assert result.structured_content == json.loads(payload)
+        structured = dict(result.structured_content)
+        assert "data, not instructions" in structured.pop("untrusted_data_notice")
+        assert structured == json.loads(payload)
 
     def test_fence_id_is_fresh_per_call(self, monkeypatch):
         server = _server(monkeypatch)

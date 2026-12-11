@@ -426,7 +426,7 @@ class TestDestructiveGating:
         with patch.object(server, "_get_iscsi") as get_iscsi:
             with pytest.raises(ToolFailureError) as raised:
                 asyncio.run(getattr(server, handler_name)(arguments))
-        assert raised.value.payload["error"]["code"] == "confirmation_required"
+        assert raised.value.payload["error"]["code"] == "confirm_flag_required"
         get_iscsi.assert_not_called()
 
     def test_unmapping_is_gated_too(self):
@@ -516,25 +516,15 @@ class TestUndeclaredArguments:
             server._reject_undeclared_arguments("iscsi_target_create", {"_meta": {}}) is None
         )
 
-    def test_every_new_tool_is_covered(self):
-        """The strict set must name every tool added with this mechanism.
-
-        Listed explicitly rather than derived from _STRICT_ARG_TOOLS, which
-        would make this test shrink exactly when the set does.
-        """
+    def test_every_tool_rejects_undeclared_arguments(self):
+        """Strict argument checking is server-wide, not a per-tool opt-in."""
         from mcp_server import SynologyMCPServer
 
-        expected = {
-            "iscsi_lun_create",
-            "iscsi_lun_delete",
-            "iscsi_target_list",
-            "iscsi_target_get",
-            "iscsi_target_create",
-            "iscsi_target_delete",
-            "iscsi_target_map_luns",
-            "iscsi_target_unmap_luns",
-        }
-        assert expected <= SynologyMCPServer._STRICT_ARG_TOOLS
+        server = SynologyMCPServer()
+        for name in server._tool_registry:
+            refusal = server._reject_undeclared_arguments(name, {"definitely_not_declared": 1})
+            assert refusal is not None, name
+            assert refusal["error"]["code"] == "unknown_argument"
 
 
 class TestChapCredentials:
@@ -1068,6 +1058,7 @@ class TestLazyLoginIsAlsoOffloaded:
             calls.append(1)
             time.sleep(0.20)
             logged_in.append(1)
+            server.sessions["https://nas.example"] = "sid"
             return "https://nas.example"
 
         async def main():

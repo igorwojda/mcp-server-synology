@@ -200,8 +200,8 @@ jobs:
       - name: Smoke test
         run: |
           docker run --rm synology-mcp:ci-amd64 python -c '
-          from Crypto.Cipher import AES
+          import pydantic_core
           import mcp_server
-          assert AES.new(b"0" * 16, AES.MODE_ECB).encrypt(b"x" * 16), "AES encrypt failed"
+          assert pydantic_core.to_json({"a": 1}) == b"{\"a\":1}", "pydantic_core failed"
           print("smoke test ok")
           '

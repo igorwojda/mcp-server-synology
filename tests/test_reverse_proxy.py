@@ -455,7 +455,7 @@ async def test_delete_handler_refuses_without_confirm():
         with pytest.raises(ToolFailureError) as refused:
             await server._handle_reverse_proxy_delete({"uuid": UUID, "confirm": "true"})
 
-    assert refused.value.payload["error"]["code"] == "confirmation_required"
+    assert refused.value.payload["error"]["code"] == "confirm_flag_required"
     get_proxy.assert_not_called()
 
 
@@ -469,6 +469,8 @@ async def test_update_handler_passes_only_known_fields_on_worker_thread():
     with (
         patch.object(server, "_get_base_url", return_value="https://nas.example.com:5001"),
         patch.object(server, "_get_reverse_proxy", return_value=proxy),
+        # A live session: resolution needs no login, so the only offload is the write.
+        patch.dict(server.sessions, {"https://nas.example.com:5001": "sid"}),
         patch("mcp_server.asyncio.to_thread", to_thread),
     ):
         await server._handle_reverse_proxy_update(

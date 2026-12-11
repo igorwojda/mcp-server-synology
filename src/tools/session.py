@@ -4,7 +4,7 @@ Declarative tool catalog: description, JSON schema, handler and MCP safety
 annotations live on one object, so a tool cannot ship without a classification.
 """
 
-from tools._common import ADDITIVE, READ_ONLY, ToolSpec
+from tools._common import ADDITIVE, READ_ONLY, ToolSpec, nas_props
 
 TOOLS = (
     ToolSpec(
@@ -65,12 +65,8 @@ LOGIN_TOOL = ToolSpec(
 LOGOUT_TOOL = ToolSpec(
     name="session_logout",
     title="Log Out of NAS",
-    description="End the DSM session for one NAS. Listed only when auto-login is off or no credentials are stored.",
-    schema={
-        "type": "object",
-        "properties": {"base_url": {"type": "string", "description": "Synology NAS base URL"}},
-        "required": ["base_url"],
-    },
+    description="End the DSM session for one NAS, by `nas_name` or `base_url`. Listed only when auto-login is off or no credentials are stored.",
+    schema=nas_props({}),
     handler="_handle_logout",
     annotations=ADDITIVE,
 )

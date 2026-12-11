@@ -21,13 +21,14 @@ A tool is one `ToolSpec` in `src/tools/<domain>.py`. It holds everything clients
 2. `title`: short human-readable name ("Start Container"). Required; titles are unique.
 3. `description`: what it does, when to use it instead of a sibling tool, and which tool produces its inputs ("task ids from download_task_list"). Name only behaviour the code guarantees.
 4. `schema`: every argument the handler reads, and nothing it ignores. Use `nas_props` / `nas_required` from `tools/_common.py` for the `nas_name` / `base_url` pair.
-5. `annotations`: exactly one of `READ_ONLY`, `ADDITIVE`, `DESTRUCTIVE`. It drives tool profiles, the confirmation gate and the audit pre-flight, not just client hints.
+5. `annotations`: exactly one of `READ_ONLY`, `ADDITIVE`, `DESTRUCTIVE`. It drives tool profiles, the confirmation gate and the audit pre-flight, not just client hints. Anything that grants access or weakens security (a new account, group membership, a published service, an iSCSI mapping, a block exemption) is `DESTRUCTIVE`, so the user approves it.
 6. `idempotent=True` on writes where repeating the call changes nothing more. `open_world=True` only when the NAS reaches the internet.
 7. `handler`: a `_handle_*` method name on `SynologyMCPServer`.
 
 Then:
 
 - Add the name to the matching set in `tests/test_tool_safety.py`; that test fails for an unclassified tool.
+- For a `DESTRUCTIVE` tool, add a one-line consequence to `_CONSEQUENCES` in `src/mcp_server.py`. The confirmation form shows it to the user, and `tests/test_confirmation_flow.py` fails without it.
 - If it is open-world, add it to `OPEN_WORLD` in `tests/test_tool_metadata.py`.
 - Add it to [docs/tools.md](docs/tools.md) (a section per domain), and update the tool counts in the README's "What it can do" table and the domain table in [docs/safety.md](docs/safety.md).
 - Add a CHANGELOG entry under `## [Unreleased]`.
@@ -41,3 +42,6 @@ Then:
 - Configuration is `~/.config/synology-mcp/settings.json`. `.env` is legacy.
 - Protocol: MCP `2026-07-28` (no `initialize` handshake; `server/discover`; per-request `_meta`), served by the `mcp` SDK (>=2.3) over stdio and Streamable HTTP. Handshake-era clients (2025-11-25 and earlier) still work through the SDK fallback. Confirmation uses `InputRequiredResult`. The Xiaozhi bridge speaks Xiaozhi's own 2024-11-05 dialect.
 - Handlers are constructor callbacks on the low-level `Server` (no decorators).
+- Dispatch validates every call against the tool's schema (JSON Schema 2020-12) and refuses undeclared arguments, before the handler runs. `tests/test_argument_contract.py` fails when a handler reads an argument its schema does not declare.
+- Handlers run on the event loop: every blocking DSM call goes through `await asyncio.to_thread(...)`, and the NAS is resolved with `await self._base_url_for(arguments)`.
+- Do not stop a long DSM task that changes data (copy, move, delete, extract, compress) when the wait runs out or a poll fails: raise `TaskStillRunningError` so the agent checks instead of retrying. `_run_task(..., writes=True)` does this.

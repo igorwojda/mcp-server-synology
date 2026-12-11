@@ -28,12 +28,7 @@ import logging
 import os
 import sys
 
-from dotenv import load_dotenv
-
-# Legacy .env support (deprecated - use settings.json instead)
-load_dotenv()
-
-# Add src directory to path
+# Add src directory to path (config.py reads a legacy .env, if any)
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
 
 
@@ -61,11 +56,9 @@ def check_requirements():
 
 def setup_logging(level: str = "INFO"):
     """Setup logging configuration."""
-    logging.basicConfig(
-        level=getattr(logging, level.upper(), logging.INFO),
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+    from utils.logger import configure_logging
+
+    configure_logging(level)
 
 
 if __name__ == "__main__":
@@ -104,7 +97,8 @@ if __name__ == "__main__":
             token = config.xiaozhi_token
             token_preview = f"{token[:8]}..." if token and len(token) > 8 else "***"
 
-            logger.info(f"Xiaozhi Endpoint: {endpoint}")
+            # The endpoint may carry the token in its query string.
+            logger.info(f"Xiaozhi Endpoint: {endpoint.split('?', 1)[0]}")
             logger.info(f"Xiaozhi Token: {token_preview}")
             logger.info("Client Support: Xiaozhi (WebSocket), Claude/Cursor (stdio)")
 

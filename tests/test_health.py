@@ -495,3 +495,38 @@ def test_health_verify_ssl_parameter():
     assert health2.verify_ssl is False
 
     print("✅ verify_ssl parameter tests passed")
+
+
+def test_summary_names_the_sections_it_could_not_read():
+    from unittest.mock import MagicMock
+
+    from health.synology_health import SynologyHealth
+
+    health = SynologyHealth.__new__(SynologyHealth)
+    ok = {"success": True, "data": {"x": 1}}
+    for name in ("system_info", "utilization", "volume_list", "storage_pool_list", "network_info"):
+        setattr(health, name, MagicMock(return_value=ok))
+    health.disk_list = MagicMock(return_value={"success": False, "error": {"code": 105}})
+    health.ups_info = MagicMock(side_effect=ConnectionError("NAS went away"))
+
+    data = health.health_summary()["data"]
+
+    assert "disks" not in data
+    assert data["unavailable"] == {"disks": {"code": 105}, "ups": "NAS went away"}
+    assert data["volumes"] == {"x": 1}
+
+
+def test_summary_with_no_readable_section_is_an_error():
+    from unittest.mock import MagicMock
+
+    from health.synology_health import SynologyHealth
+
+    health = SynologyHealth.__new__(SynologyHealth)
+    for name in (
+        "system_info", "utilization", "disk_list", "volume_list",
+        "storage_pool_list", "network_info", "ups_info",
+    ):
+        setattr(health, name, MagicMock(return_value={"success": False, "error": {"code": 119}}))
+
+    with pytest.raises(Exception, match="No health section could be read"):
+        health.health_summary()

@@ -62,9 +62,9 @@ for databases that may be changing during the copy.
 
 ## 📥 Download Station Management
 - **`download_info`** - Get Download Station information
-- **`download_task_list`** - List all download tasks with status
+- **`download_task_list`** - List download tasks with status, 100 at a time; page with `offset` against `total`
   - `offset` (optional): Pagination offset
-  - `limit` (optional): Max tasks to return
+  - `limit` (optional): Max tasks to return (default 100)
 - **`download_task_create`** - Create new download task
   - `uri` (required): Download URL or magnet link
   - `destination` (optional): Download folder path
@@ -72,9 +72,9 @@ for databases that may be changing during the copy.
   - `task_ids` (required): Array of task IDs
 - **`download_task_resume`** - Resume paused tasks
   - `task_ids` (required): Array of task IDs  
-- **`download_task_delete`** - Delete download tasks
+- **`download_task_delete`** - **Needs confirmation.** Delete download tasks. Files a finished task saved stay in place
   - `task_ids` (required): Array of task IDs
-  - `force_complete` (optional): Force delete completed
+  - `force_complete` (optional): Move an unfinished task's partial files to the destination instead of discarding them
 - **`download_stats`** - Get download/upload statistics
 - **`download_file_list`** - List files in the Download Station destination folder
   - `destination` (optional): Folder to list (default: Download Station's destination)
@@ -100,7 +100,7 @@ for databases that may be changing during the copy.
 - **`security_posture`** - Read-only: QuickConnect, auto-block and its allow list, Telnet/SSH, HTTPS redirect, firewall, 2FA enforcement, admin/guest account state, administrators, Security Advisor findings
 - **`terminal_set`** - Turn Telnet/SSH on or off *(confirm=true)*
 - **`autoblock_set`** - Configure auto-block; enabling with an empty allow list is refused *(confirm=true)*
-- **`autoblock_allow_add`** / **`autoblock_allow_remove`** - Manage the never-block allow list *(confirm=true)*
+- **`autoblock_allow_add`** / **`autoblock_allow_remove`** - Manage the never-block allow list *(confirm=true; needs confirmation, since an exemption weakens brute-force protection)*
 - **`https_redirect_set`** - Toggle DSM's HTTP→HTTPS redirect; restarts the web server *(confirm=true)*
 - **`dsm_update_download`** - Download the available DSM update; installs nothing *(confirm=true)*
 - **`dsm_update_install`** - Dry-run DSM's pre-install checks, or install with blockers/warnings/EULA each explicitly accepted; the NAS may reboot *(confirm=true to install)*
@@ -122,7 +122,7 @@ refusal is reported as given rather than second-guessed.
   - `uuid` and `confirm: true` required
 - **`iscsi_target_list`** - List targets with IQN, auth type, and the LUNs mapped to each
 - **`iscsi_target_get`** - Get one target by `target_id`
-- **`iscsi_target_create`** - Create a target; returns its `target_id`
+- **`iscsi_target_create`** - **Needs confirmation.** Create a target; returns its `target_id`
   - `name` required; `iqn` defaults to `iqn.2000-01.com.synology:<name>`
   - `chap_user` + `chap_password` enable CHAP. **Supply both or neither** -
     one alone, or an empty string, is refused rather than quietly producing a
@@ -130,7 +130,7 @@ refusal is reported as given rather than second-guessed.
     initiator that can reach it.**
   - `max_sessions` (optional, 0 = DSM default)
 - **`iscsi_target_delete`** - **DESTRUCTIVE.** Delete a target; mapped LUNs survive but become unreachable over iSCSI (`target_id`, `confirm: true`)
-- **`iscsi_target_map_luns`** - Map LUNs to a target (`target_id`, `lun_uuids`)
+- **`iscsi_target_map_luns`** - **Needs confirmation.** Map LUNs to a target, which exposes them to its initiators (`target_id`, `lun_uuids`)
 - **`iscsi_target_unmap_luns`** - **DESTRUCTIVE.** Unmap LUNs, disconnecting any
   initiator using them (`target_id`, `lun_uuids`, `confirm: true`)
 
@@ -247,18 +247,18 @@ misspelled `type` would silently take the default.
 
 ## 👥 Users and Groups
 - **`user_list`** / **`user_get`** - List local users, or get one by name
-- **`user_create`** - Create a local user (`name`, `password`; optional `description`, `email`, `cannot_chg_passwd`, `passwd_never_expire`)
+- **`user_create`** - **Needs confirmation.** Create a local user (`name`, `password`; optional `description`, `email`, `cannot_chg_passwd`, `passwd_never_expire`)
 - **`user_update`** - Rename, change password, description or email, or disable (`expired: "now"`) / enable (`expired: "normal"`) a user. A password change is treated as destructive.
 - **`user_delete`** - **DESTRUCTIVE.** Delete a local user
 - **`group_list`** / **`group_member_list`** - List groups, or the DSM user accounts in one (service accounts are omitted, so this is not an authoritative privileged-group audit)
-- **`group_member_add`** / **`group_member_remove`** - Change group membership. DSM applies it as an async task; check `verified` in the result, since `success` only means it was queued.
+- **`group_member_add`** / **`group_member_remove`** - **Needs confirmation.** Change group membership; the form says so when the group is `administrators`. DSM applies it as an async task; check `verified` in the result, since `success` only means it was queued.
 - **`user_share_permission_get`** / **`user_share_permission_set`** - Read or set a user's per-share access: `[{"name": "media", "is_writable": true, "is_deny": false}]`
 
 ## 🔀 Login Portal Reverse Proxy
 - **`reverse_proxy_list`** - List reverse proxy entries (Control Panel → Login Portal → Advanced → Reverse Proxy) with source, destination, HSTS, WebSocket, custom headers and access control profile
 - **`reverse_proxy_get`** - Get one entry by UUID or description
 - **`access_control_profile_list`** - List the access control profiles an entry can reference
-- **`reverse_proxy_create`** - Create an entry; refused if the description is already in use
+- **`reverse_proxy_create`** - **Needs confirmation**, since it publishes a service. Create an entry; refused if the description is already in use
 - **`reverse_proxy_update`** - Change some fields of an entry, keeping the rest
 - **`reverse_proxy_delete`** - **DESTRUCTIVE.** Delete an entry *(requires `confirm=true`)*
 - Every write makes DSM rebuild and reload its nginx configuration, which can take a minute on small NAS models. A write that times out is reported with `outcome_unknown: true` — list before retrying.

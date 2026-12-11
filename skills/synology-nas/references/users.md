@@ -89,7 +89,7 @@ The underlying `SYNO.Core.Group.Member` endpoint enumerates DSM user accounts, n
 - `passwd_never_expire` — boolean, default `true`. (Note the abbreviated `passwd`, not `password`.)
 - `nas_name` / `base_url`.
 
-**There is no `groups` parameter on `user_create`.** Group membership is a separate call — create the user first, then `group_member_add(username=..., groups=[...])`. Putting someone in `administrators` is a meaningful trust decision — confirm before doing it.
+**There is no `groups` parameter on `user_create`.** Group membership is a separate call — create the user first, then `group_member_add(username=..., groups=[...])`. Putting someone in `administrators` gives them full control of the NAS. `user_create` and `group_member_add` both ask the user to approve in a confirmation form, and the form says so for `administrators`.
 
 To disable an account, use `user_update(name=..., expired="now")`; `"normal"` re-enables it. `expired` is an enum on `set_user`, not a date, and it does not exist on `create_user`.
 

@@ -75,10 +75,26 @@ class TestProfiles:
         assert "session_logout" in srv._tool_registry
         assert "file_delete" not in srv._tool_registry
 
-    def test_unknown_profile_falls_back_to_full(self, monkeypatch):
-        srv = server_for("YOLO", monkeypatch)
-        assert srv.tool_profile == "full"
-        assert "file_delete" in srv._tool_registry
+    @pytest.mark.parametrize("profile", ["YOLO", "readonly", "read only", ""])
+    def test_unknown_profile_refuses_to_start(self, monkeypatch, profile):
+        # It used to fall back to `full`: a typo meant to restrict the catalog
+        # exposed every destructive tool instead.
+        with pytest.raises(ValueError, match="MCP_TOOL_PROFILE"):
+            server_for(profile, monkeypatch)
+
+    def test_hyphenated_profile_is_accepted(self, monkeypatch):
+        srv = server_for("read-only", monkeypatch)
+        assert srv.tool_profile == "read_only"
+        assert "file_delete" not in srv._tool_registry
+
+    @pytest.mark.parametrize(
+        ("setting", "value"), [("confirm_mode", "on"), ("trash_mode", "true")]
+    )
+    def test_unknown_confirm_or_trash_mode_refuses_to_start(self, monkeypatch, setting, value):
+        # MCP_TRASH=true used to disable soft delete: only auto/always enable it.
+        monkeypatch.setattr(config, setting, value)
+        with pytest.raises(ValueError, match="refusing to start"):
+            SynologyMCPServer()
 
     def test_annotations_are_required_at_construction(self):
         # The old name table failed at registration; now a spec cannot exist
@@ -132,7 +148,11 @@ def test_no_destructive_refuses_an_escalated_additive_call(monkeypatch):
 
     srv = server_for("no_destructive", monkeypatch)
     srv._register_tool(
-        ToolSpec("escalating_additive", "d", {"type": "object"}, reached, ADDITIVE)
+        ToolSpec(
+            "escalating_additive", "d",
+            {"type": "object", "properties": {"path": {}, "overwrite": {}}},
+            reached, ADDITIVE,
+        )
     )
     assert "escalating_additive" in srv._tool_registry  # additive: listed
     with pytest.raises(ToolFailureError, match="does not allow"):

@@ -15,7 +15,7 @@ The MCP server logs in automatically at startup for every NAS configured in `~/.
 
 - **Default state**: every configured NAS is already authenticated. You can call file/download/health tools immediately.
 - **If a tool returns an auth error**: call `session_status` to see what's wrong. The session may have timed out or the credentials may be invalid.
-- **If status confirms no active session**: then — and only then — call `session_login` with the relevant `nas_name`.
+- **If status confirms no active session**: then — and only then — call `session_login` with that NAS's `base_url` and the credentials the user gives you. With NAS units in settings.json it only accepts their URLs (`unknown_nas` otherwise).
 
 Don't preface a workflow with `session_login`. It's noise 99% of the time and confuses users who expect the server to "just be connected."
 
@@ -35,7 +35,7 @@ Every operational tool accepts:
 
 ### When to use base_url instead
 
-`base_url` is for one-off connections to a NAS that isn't in settings.json — e.g., the user is testing a new device or troubleshooting from a different network. For everything else, prefer `nas_name`: it's shorter, picks up credentials automatically, and survives IP changes.
+`base_url` targets a NAS by URL, for a setup without settings.json entries where the session came from `session_login`. When settings.json lists NAS units, only those can be reached. Prefer `nas_name`: it's shorter, picks up credentials automatically, and survives IP changes.
 
 ## settings.json — what to know
 

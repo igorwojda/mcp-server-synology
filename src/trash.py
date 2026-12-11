@@ -141,6 +141,10 @@ def soft_delete(
     try:
         moved = filestation.move_file(normalized, destination)
     except Exception as exc:
+        if getattr(exc, "code", None) == "operation_still_running":
+            # The move into the trash is still running on the NAS. Nothing
+            # was deleted; say so rather than "verification failed".
+            raise
         # `move_file` may rename before it moves; if the source is gone, the
         # outcome is unknown and a hard delete could destroy the only copy.
         if not _path_exists(filestation, normalized):

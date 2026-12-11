@@ -34,6 +34,15 @@ XDG_CONFIG_HOME: Path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".c
 CONFIG_DIR = XDG_CONFIG_HOME / "synology-mcp"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 
+# Where a legacy .env is read from: the checkout and the config directory,
+# never the working directory. MCP clients start the server in whatever
+# project is open, so a cwd .env from a cloned repository could switch
+# MCP_CONFIRM off or widen the write roots.
+LEGACY_ENV_FILES = (
+    Path(__file__).resolve().parent.parent / ".env",
+    CONFIG_DIR / ".env",
+)
+
 
 
 
@@ -45,8 +54,10 @@ class SynologyConfig:
         # Legacy .env support (deprecated - use settings.json instead)
         if env_file:
             load_dotenv(env_file)
-        elif os.path.exists(".env"):
-            load_dotenv(".env")
+        else:
+            for candidate in LEGACY_ENV_FILES:
+                if os.path.exists(candidate):
+                    load_dotenv(candidate)
 
         self._load_env_settings()
         self._load_settings()
@@ -66,6 +77,9 @@ class SynologyConfig:
         self.http_host = os.getenv("MCP_HTTP_HOST", "127.0.0.1")
         self.http_port = int(os.getenv("MCP_HTTP_PORT", "8765"))
         self.http_path = os.getenv("MCP_HTTP_PATH", "/mcp")
+        # Optional shared secret: every HTTP request must then carry
+        # `Authorization: Bearer <token>`.
+        self.http_token = os.getenv("MCP_HTTP_TOKEN") or None
         # Comma-separated allowed Host/Origin values for DNS rebinding
         # protection when binding to a non-loopback address. Defaults to the
         # loopback host:port. Operators behind a reverse proxy should add their
@@ -406,9 +420,10 @@ class SynologyConfig:
         # Default values for xiaozhi and server settings.
         # http_* values are already set from env vars in _load_env_settings;
         # keep them and only override when server.http explicitly supplies a value.
-        self.xiaozhi_enabled = False
-        self.xiaozhi_token = ""
-        self.xiaozhi_endpoint = "wss://api.xiaozhi.me/mcp/"
+        # The documented env vars are the defaults; settings.json wins.
+        self.xiaozhi_enabled = os.getenv("ENABLE_XIAOZHI", "false").lower() == "true"
+        self.xiaozhi_token = os.getenv("XIAOZHI_TOKEN", "")
+        self.xiaozhi_endpoint = os.getenv("XIAOZHI_MCP_ENDPOINT", "wss://api.xiaozhi.me/mcp/")
 
         if SETTINGS_FILE.exists():
             # Check file permissions - refuse to load if insecure
@@ -447,6 +462,8 @@ class SynologyConfig:
                         self.http_port = http_section["port"]
                     if "path" in http_section:
                         self.http_path = http_section["path"]
+                    if http_section.get("token"):
+                        self.http_token = str(http_section["token"])
                     # Audit trail is a security control, not just logging: a
                     # destructive tool refuses to run when the trail is
                     # unwritable, so `enabled` here means "enforce and record".

@@ -1,54 +1,47 @@
-# src/utils/logger.py - Centralized logging configuration
+# src/utils/logger.py - Logging setup shared by every entry point
 import logging
-import sys
-from typing import Optional
+
+from utils.synology_api import scrub_secrets
 
 
-def setup_logger(
-    name: str = "synology-mcp",
-    level: str = "INFO",
-    log_file: Optional[str] = None,
-) -> logging.Logger:
-    """Setup and return a configured logger.
+class SecretScrubFilter(logging.Filter):
+    """Mask credential values in every record before a handler writes it.
 
-    Args:
-        name: Logger name
-        level: Log level (DEBUG, INFO, WARNING, ERROR)
-        log_file: Optional file path for file logging
-
-    Returns:
-        Configured logger instance
+    DSM takes the session id, password and OTP in the query string, so any
+    log line that carries a request URL -- an exception message, a traceback,
+    a library's debug output -- would write them to the client's log file.
     """
-    logger = logging.getLogger(name)
 
-    # Set level
-    numeric_level = getattr(logging, level.upper(), logging.INFO)
-    logger.setLevel(numeric_level)
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            return True
+        scrubbed = scrub_secrets(message)
+        if scrubbed != message:
+            record.msg = scrubbed
+            record.args = None
+        if record.exc_info and not record.exc_text:
+            # Formatter.format reuses exc_text, so the scrubbed copy is what
+            # gets written.
+            record.exc_text = scrub_secrets(logging.Formatter().formatException(record.exc_info))
+        return True
 
-    # Remove existing handlers
-    logger.handlers.clear()
 
-    # Console handler with emoji removal for clean logs
-    console_handler = logging.StreamHandler(sys.stderr)
-    console_handler.setLevel(numeric_level)
+def configure_logging(level: str = "INFO") -> None:
+    """Root logging to stderr with secrets masked.
 
-    # Format - clean output without emojis for log files
-    file_format = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    stdout carries the MCP stdio transport, so nothing may log there.
+    """
+    logging.basicConfig(
+        level=getattr(logging, level.upper(), logging.INFO),
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-
-    # Console format - keep emojis for display
-    console_format = logging.Formatter("%(levelname)s: %(message)s")
-    console_handler.setFormatter(console_format)
-
-    logger.addHandler(console_handler)
-
-    # File handler if specified
-    if log_file:
-        file_handler = logging.FileHandler(log_file)
-        file_handler.setLevel(numeric_level)
-        file_handler.setFormatter(file_format)
-        logger.addHandler(file_handler)
-
-    return logger
+    scrub = SecretScrubFilter()
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(f, SecretScrubFilter) for f in handler.filters):
+            handler.addFilter(scrub)
+    # urllib3 logs every request line at DEBUG, query string included: the
+    # login password and every `_sid`. LOG_LEVEL=DEBUG is for this server.
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
